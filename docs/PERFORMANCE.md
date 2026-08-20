@@ -161,4 +161,93 @@ periodic investigation.
 
 ## Results
 
-*(empty — no benchmark has been run. Populated at Milestone 6+.)*
+### Milestone 4 — first measurements
+
+> **Method:** A (rAF + post-message) and B (Event Timing), both live in the app.
+> Chromium via Playwright, Windows 11, 24 cores, **no CPU throttling**, 60Hz.
+> 150 samples per scenario, typed at ~10ms intervals at the END of the document
+> (worst case for block lookup). These are one machine, one run, unthrottled —
+> a trend signal, not a specification.
+
+| Scenario | A P50 | A P95 | A P99 | B P50 | `apply()` P99 | patch P99 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1K chars / 3 blocks | 8.9 | 31.6 | 52.6 | 16 | 0.2 | 0.2 |
+| 10K chars / 25 blocks | 10.8 | 32.4 | 48.5 | 16 | 0.2 | 0.5 |
+| 50K chars / 125 blocks | 10.8 | 17.2 | 48.9 | 16 | 0.2 | 1.0 |
+
+All figures in milliseconds. Chromium clamps `performance.now()` to **0.1ms**,
+so a reported `0.00` means *below timer resolution*, not zero.
+
+### What this says
+
+**1. Our own work is not the problem.** `apply()` is at or below timer
+resolution even at 50K chars, and the DOM patch reaches only 1.0ms at P99 with
+125 blocks. The whole synchronous input task is comfortably under 1ms. The
+architecture's central bet — block-local offsets, structural sharing, skip
+untouched blocks — is doing what it was supposed to.
+
+**2. The P50 is dominated by waiting for the next frame, not by us.** The
+minimum observed sample is **0.8ms** — a keystroke that happened to land just
+before a vsync. On a 60Hz display, an input arriving at a uniformly random point
+in the frame waits ~8.3ms on average for the next composite. A P50 of 8.9ms is
+therefore ≈ 8.3ms of frame quantization + ≈ 0.5ms of our work.
+
+**3. Therefore the stated P50 target was not physically meaningful.** "P50
+input→paint < 4ms" cannot be achieved on a 60Hz display measured from a random
+input phase, by any editor, because the expected wait for vsync alone exceeds
+it. That was a specification error in Milestone 1, not a performance failure.
+Revised targets are below.
+
+**4. The P99 of ~50ms is real and unexplained.** ~3 frames. It is in tension
+with the frame-pacing probe, which reports **zero** dropped frames over the same
+period. Candidate causes not yet distinguished: input delivery latency before
+our handler, Playwright's synthetic key pacing, the 500ms metrics-panel
+re-render, GC. **Open — Milestone 6 investigates with the proper harness.**
+No claim is made about it until then.
+
+### Correction: Method A is biased LOW, not high
+
+This document previously asserted that Method A is "biased **high**" because it
+includes the gap between compositing and the post-frame task. The measurement
+contradicts that:
+
+```
+Method A P50   8.9 – 10.8 ms     (our handler start → after next frame)
+Method B P50   16 ms             (hardware timestamp → presentation)
+```
+
+Method A reports roughly **half** what Method B does. The reason is the other
+half of the bias, which the original note mentioned but underweighted: A starts
+at *our handler*, so it excludes everything the browser did first — hit testing,
+event dispatch, IME arbitration. That exclusion is larger than the
+compositing-to-task gap it adds.
+
+So, precisely:
+
+- **A is biased low relative to what the user experiences**, because it misses
+  pre-handler browser time.
+- **A is biased high relative to what our code costs**, because it includes the
+  wait for vsync.
+- **A measures neither.** Its value is as a *stable relative signal* between two
+  commits on one machine.
+
+Method B remains the honest quantity and remains too coarse (8ms buckets) to
+grade a single-digit target. They bracket reality; they are still never averaged.
+
+### Revised targets
+
+The original targets measured the wrong thing. Replacing them with one target
+over what we control, and one acknowledging physics:
+
+```
+Input task (apply + patch + selection restore)   P99 < 2 ms     ← we control this
+                                                                  currently ~1 ms ✓
+
+input→paint, Method A                             P50 < 1 frame + 2 ms
+                                                  P99 < 2 frames
+                                                  ← currently P50 passes, P99 does not
+```
+
+Stating the frame budget as *frames* rather than milliseconds also makes the
+target meaningful on 120Hz hardware, where a fixed 16ms figure would flatter a
+bad result.

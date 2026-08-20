@@ -412,13 +412,24 @@ coarse sanity check that method 1 is not lying. The HUD shows both. Neither is
 "the real number"; the honest claim is that they bracket it. Any result reported
 in this repo will state which method produced it.
 
-Prototype **targets** (goals, not results):
+Prototype **targets**, revised at Milestone 4 once measurement existed:
 
 ```
-P50 input→paint  <  4 ms
-P95              <  8 ms
-P99              < 16 ms
+Input task (apply + patch + selection)   P99 < 2 ms      ← the part we control
+input→paint (method A)                   P50 < 1 frame + 2 ms
+                                         P99 < 2 frames
 ```
+
+The original targets — `P50 < 4ms`, `P95 < 8ms`, `P99 < 16ms` — were a
+specification error, not an ambition. On a 60Hz display an input arriving at a
+random point in the frame waits ~8.3ms for the next composite, so a 4ms P50
+input→paint is unachievable by any editor. Measured results and the full
+reasoning are in [PERFORMANCE.md](./PERFORMANCE.md); the short version is that
+our own work measures ~0.5ms and the rest is frame quantization.
+
+Budgets are stated in **frames** rather than milliseconds so they stay
+meaningful on 120Hz hardware, where a fixed 16ms figure would flatter a bad
+result.
 
 These are targets on a specific machine, browser, and document size. A P99 on a
 1K-char document and a P99 on a 100K-char document are different claims, so

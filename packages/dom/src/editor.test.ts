@@ -14,7 +14,7 @@ import { blockText, createDocument, createParagraph, documentText } from '@contr
 import type { Operation } from '@contribution/core';
 import { ContributionEditor } from './editor.js';
 import type { EditorHooks } from './editor.js';
-import type { PatchStats } from './patch.js';
+import type { InputTiming } from './editor.js';
 import type { PostPaintScheduler } from './scheduler.js';
 import { bid, did } from './testing/support.js';
 
@@ -241,23 +241,95 @@ describe('hot-path guard', () => {
   });
 
   it('reports that typing one character touched exactly one block', () => {
-    let stats: PatchStats | null = null;
+    let timing: InputTiming | null = null;
     makeEditor(
       [
         createParagraph(bid('p1'), 'one'),
         createParagraph(bid('p2'), 'two'),
         createParagraph(bid('p3'), 'three'),
       ],
-      { onInputEnd: (_, patchStats) => (stats = patchStats) },
+      { onInputEnd: (measured) => (timing = measured) },
     );
 
     caretAt('p2', 3);
     typeCharacter('!');
 
-    expect(stats).not.toBeNull();
-    const observed = stats as unknown as PatchStats;
-    expect(observed.blocksSkipped).toBe(2);
-    expect(observed.blocksTextUpdated + observed.blocksRebuilt).toBe(1);
+    expect(timing).not.toBeNull();
+    const observed = timing as unknown as InputTiming;
+    expect(observed.stats.blocksSkipped).toBe(2);
+    expect(observed.stats.blocksTextUpdated + observed.stats.blocksRebuilt).toBe(1);
+  });
+});
+
+describe('instrumentation seam', () => {
+  it('reports the input start timestamp synchronously, inside the task', () => {
+    // The probe needs t0 from within the input task. Anything later has
+    // already lost the number it was trying to capture.
+    const starts: number[] = [];
+    makeEditor([createParagraph(bid('p1'), 'hello')], {
+      onInputStart: (startedAt) => starts.push(startedAt),
+    });
+
+    caretAt('p1', 5);
+    typeCharacter('!');
+    expect(starts).toHaveLength(1);
+  });
+
+  it('separates apply, patch, and total task time', () => {
+    // Separating them is what tells you whether a regression is in the model
+    // or in the DOM; the remainder tells you it is in neither.
+    let timing: InputTiming | null = null;
+    makeEditor([createParagraph(bid('p1'), 'hello')], {
+      onInputEnd: (measured) => (timing = measured),
+    });
+    // The editor's injected `now` is fixed at 0 by makeEditor, so the shape of
+    // the record is what matters here, not the values.
+    caretAt('p1', 5);
+    typeCharacter('!');
+
+    const observed = timing as unknown as InputTiming;
+    expect(observed).not.toBeNull();
+    expect(observed.startedAt).toBe(0);
+    expect(typeof observed.applyMs).toBe('number');
+    expect(typeof observed.patchMs).toBe('number');
+    expect(typeof observed.taskMs).toBe('number');
+  });
+
+  it('takes no timing readings at all when uninstrumented', () => {
+    // Instrumentation must not become part of the cost of typing. With no
+    // onInputEnd hook, `now` is read once for the history timestamp and
+    // nowhere else.
+    const reads = vi.fn(() => 0);
+    document.body.innerHTML = '';
+    const bareHost = document.createElement('div');
+    document.body.appendChild(bareHost);
+    const bare = new ContributionEditor({
+      host: bareHost,
+      initialDocument: createDocument(did('d'), [createParagraph(bid('p1'), 'hello')]),
+      ids: { newBlockId: () => bid('n') },
+      scheduler: manualScheduler(),
+      now: reads,
+    });
+
+    const text = bareHost.querySelector('[data-block-id="p1"]')!.firstChild!;
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    const range = document.createRange();
+    range.setStart(text, 5);
+    range.collapse(true);
+    selection.addRange(range);
+
+    bareHost.dispatchEvent(
+      new InputEvent('beforeinput', {
+        inputType: 'insertText',
+        data: '!',
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+
+    expect(reads).toHaveBeenCalledTimes(1);
+    bare.dispose();
   });
 });
 

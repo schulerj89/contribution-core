@@ -4,17 +4,20 @@ An architecture prototype for a contribution composer — the journey from
 *"I have something to share"* to *published*, including the parts that are not
 an editor.
 
-> **Milestone 3 of 13.** There is a working editor: type, format, split blocks,
+> **Milestone 4 of 13.** There is a working editor: type, format, split blocks,
 > undo, redo. Underneath it are the pure TypeScript core (document model, nine
 > operations with inverses, coalescing undo, serialization) and a DOM layer that
 > patches only the blocks that changed. Covered by 222 unit and property tests,
 > 15 cross-platform conformance fixtures, and 8 real-browser end-to-end tests.
 >
-> Persistence, sync, media, community, and measurement land in the milestones
-> that follow. **No latency has been measured yet** — instrumentation is
-> Milestone 4, and every performance figure in the docs is a target, labelled as
-> such. The one measurement that does exist is a microbenchmark of `apply()` in
-> [HOT-PATH.md](docs/HOT-PATH.md), and it is not flattering.
+> Latency is now measured, with both methods live and JSON export. First
+> results in [PERFORMANCE.md](docs/PERFORMANCE.md): `apply()` and the DOM patch
+> are at or near timer resolution even at 50K characters, and the original
+> input→paint targets turned out to be a specification error — a 4ms P50 is not
+> achievable on a 60Hz display by any editor, because waiting for the next
+> vsync alone averages ~8ms. Targets revised accordingly.
+>
+> Persistence, sync, media, and community land in the milestones that follow.
 
 ```bash
 pnpm install && pnpm dev     # http://localhost:5173 — type in the composer

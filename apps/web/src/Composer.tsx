@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ContributionEditor,
+  createPostPaintScheduler,
   type EditorSnapshot,
   type InputIntent,
 } from '@contribution/dom';
+import { MetricsCollector } from '@contribution/perf';
 import { asBlockId, createDocument, createParagraph, asDocumentId } from '@contribution/core';
 import type { BlockId } from '@contribution/core';
+import { MetricsPanel } from './Metrics.js';
 
 /**
  * The React ↔ editor seam.
@@ -20,14 +23,38 @@ import type { BlockId } from '@contribution/core';
  * currently DOES re-render is the baseline Milestone 5 has to improve on — and
  * the counter below makes it visible rather than theoretical.
  */
+interface Wiring {
+  readonly editor: ContributionEditor;
+  readonly collector: MetricsCollector;
+}
+
 export function Composer() {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const editorRef = useRef<ContributionEditor | null>(null);
-  const [ready, setReady] = useState(false);
+  /**
+   * State, not refs.
+   *
+   * These were refs plus a `ready` boolean, which is silently wrong under
+   * StrictMode: the effect runs mount → cleanup → mount, `ready` is already
+   * true on the second mount, so no re-render happens and the children keep
+   * pointing at the DISPOSED first instances. The metrics panel dutifully
+   * polled a dead collector and reported "no input sampled yet" forever.
+   */
+  const [wiring, setWiring] = useState<Wiring | null>(null);
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
+
+    // ONE scheduler, shared by the editor and the probe.
+    //
+    // The probe needs "after the next paint" and @contribution/perf may not
+    // import @contribution/dom (peers cannot import peers), so the composition
+    // happens here — which is the only place that knows the whole system
+    // exists. See docs/ARCHITECTURE.md §1.
+    const scheduler = createPostPaintScheduler({ view: window });
+    const collector = new MetricsCollector({
+      scheduleAfterPaint: (callback) => scheduler.schedule(callback),
+    });
 
     let sequence = 0;
     const editor = new ContributionEditor({
@@ -37,19 +64,38 @@ export function Composer() {
         createParagraph(asBlockId('b1'), ''),
       ]),
       ids: { newBlockId: (): BlockId => asBlockId(`b${(sequence += 1)}-${Date.now()}`) },
+      scheduler,
+      hooks: {
+        onInputStart: (startedAt) => collector.markInput(startedAt),
+        onInputEnd: (timing) => {
+          collector.recordApply(timing.applyMs);
+          collector.recordPatch(timing.patchMs);
+        },
+      },
     });
 
-    editorRef.current = editor;
-    setReady(true);
+    // Frame pacing needs a continuous rAF loop; the scheduler only runs when
+    // there is work. Kept separate so an idle editor still reports dropped
+    // frames caused by something else on the page.
+    let frameHandle = requestAnimationFrame(function onFrame(timestamp) {
+      collector.markFrame(timestamp);
+      frameHandle = requestAnimationFrame(onFrame);
+    });
+
+    setWiring({ editor, collector });
+
     return () => {
+      cancelAnimationFrame(frameHandle);
       editor.dispose();
-      editorRef.current = null;
+      collector.dispose();
+      scheduler.dispose();
+      setWiring(null);
     };
   }, []);
 
   return (
     <>
-      <Toolbar editor={editorRef.current} ready={ready} />
+      <Toolbar editor={wiring?.editor ?? null} />
       <div
         ref={hostRef}
         className="composer"
@@ -57,7 +103,8 @@ export function Composer() {
         suppressContentEditableWarning
         // No children, ever. React must not own this subtree.
       />
-      <Stats editor={editorRef.current} ready={ready} />
+      <Stats editor={wiring?.editor ?? null} />
+      <MetricsPanel collector={wiring?.collector ?? null} editor={wiring?.editor ?? null} />
     </>
   );
 }
@@ -71,7 +118,7 @@ function useEditorSnapshot(editor: ContributionEditor | null): EditorSnapshot | 
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
-function Toolbar({ editor, ready }: { editor: ContributionEditor | null; ready: boolean }) {
+function Toolbar({ editor }: { editor: ContributionEditor | null }) {
   const snapshot = useEditorSnapshot(editor);
   const renders = useRef(0);
   renders.current += 1;
@@ -84,7 +131,7 @@ function Toolbar({ editor, ready }: { editor: ContributionEditor | null; ready: 
     <div className="toolbar">
       <button
         type="button"
-        disabled={!ready}
+        disabled={!editor}
         aria-pressed={hasMark('bold')}
         onMouseDown={(event) => event.preventDefault()}
         onClick={run({ kind: 'toggleMark', markType: 'bold' })}
@@ -93,7 +140,7 @@ function Toolbar({ editor, ready }: { editor: ContributionEditor | null; ready: 
       </button>
       <button
         type="button"
-        disabled={!ready}
+        disabled={!editor}
         aria-pressed={hasMark('italic')}
         onMouseDown={(event) => event.preventDefault()}
         onClick={run({ kind: 'toggleMark', markType: 'italic' })}
@@ -114,9 +161,9 @@ function Toolbar({ editor, ready }: { editor: ContributionEditor | null; ready: 
   );
 }
 
-function Stats({ editor, ready }: { editor: ContributionEditor | null; ready: boolean }) {
+function Stats({ editor }: { editor: ContributionEditor | null }) {
   const snapshot = useEditorSnapshot(editor);
-  if (!ready || !snapshot) return null;
+  if (!snapshot) return null;
 
   const chars = snapshot.doc.blocks.reduce(
     (total, block) => total + ('spans' in block ? block.spans.reduce((n, s) => n + s.text.length, 0) : 0),
@@ -126,8 +173,6 @@ function Stats({ editor, ready }: { editor: ContributionEditor | null; ready: bo
   return (
     <p className="panel__note composer__stats">
       {snapshot.doc.blocks.length} blocks · {chars} chars · v{snapshot.doc.version}
-      {' — '}latency instrumentation lands in Milestone 4; no timings are shown because none
-      have been measured.
     </p>
   );
 }

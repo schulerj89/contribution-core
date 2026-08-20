@@ -45,6 +45,24 @@ export interface EditorSnapshot {
   readonly canRedo: boolean;
 }
 
+/**
+ * Timings for one input task, all measured inside it.
+ *
+ * `taskMs` is the whole synchronous span — intent, apply, patch, selection
+ * restore. It is deliberately reported alongside `applyMs` and `patchMs` so the
+ * remainder is visible: if `taskMs` materially exceeds the two, the cost is in
+ * something the cost model does not account for.
+ *
+ * None of these is input→paint. That is the probe's job (@contribution/perf).
+ */
+export interface InputTiming {
+  readonly startedAt: number;
+  readonly taskMs: number;
+  readonly applyMs: number;
+  readonly patchMs: number;
+  readonly stats: PatchStats;
+}
+
 export interface EditorHooks {
   /**
    * Called AFTER paint with the operations just applied. This is the seam
@@ -52,10 +70,20 @@ export interface EditorHooks {
    * editor imports.
    */
   onOperations?(ops: readonly Operation[], doc: ContributionDocument): void;
-  /** Called synchronously at the very start and end of the input task, for the
-   *  latency probe. Must be allocation-free; the editor does not guard it. */
-  onInputStart?(timestamp: number): void;
-  onInputEnd?(timestamp: number, stats: PatchStats): void;
+  /**
+   * Synchronous, at the very start of the input task. The latency probe needs
+   * `t0` from inside the task; anything later has already lost the number.
+   * Must be allocation-free — the editor does not guard it.
+   */
+  onInputStart?(startedAt: number): void;
+  /**
+   * Synchronous, at the end of the input task.
+   *
+   * Its PRESENCE enables the timing calls. An uninstrumented editor performs no
+   * extra `now()` reads at all, so instrumentation cannot quietly become part
+   * of the cost of typing.
+   */
+  onInputEnd?(timing: InputTiming): void;
 }
 
 export interface EditorOptions {
@@ -82,6 +110,8 @@ export class ContributionEditor {
   private snapshot: EditorSnapshot;
   private composing = false;
   private disposed = false;
+  /** Set by `commit` when measuring; read back by `runOperations`. */
+  private lastPatchMs = 0;
 
   constructor(options: EditorOptions) {
     this.host = options.host;
@@ -191,6 +221,7 @@ export class ContributionEditor {
   };
 
   private runOperations(ops: readonly Operation[]): void {
+    const measure = this.hooks.onInputEnd;
     const started = this.now();
     this.hooks.onInputStart?.(started);
 
@@ -198,14 +229,27 @@ export class ContributionEditor {
     let next = previous;
     let history = this.history;
 
+    // Ternaries rather than an `if` around the whole loop: duplicating the loop
+    // would let the measured and unmeasured paths drift apart.
+    const applyStart = measure ? this.now() : 0;
     for (const op of ops) {
       const result = apply(next, op);
       history = recordOperation(history, op, result.inverse, started);
       next = result.doc;
     }
+    const applyMs = measure ? this.now() - applyStart : 0;
 
-    const stats = this.commit(next, history, ops, previous);
-    this.hooks.onInputEnd?.(this.now(), stats);
+    const stats = this.commit(next, history, ops, previous, measure !== undefined);
+
+    if (measure) {
+      measure({
+        startedAt: started,
+        taskMs: this.now() - started,
+        applyMs,
+        patchMs: this.lastPatchMs,
+        stats,
+      });
+    }
   }
 
   private commit(
@@ -213,11 +257,14 @@ export class ContributionEditor {
     history: HistoryState,
     applied: readonly Operation[],
     previous: ContributionDocument = this.doc,
+    measure = false,
   ): PatchStats {
     this.doc = next;
     this.history = history;
 
+    const patchStart = measure ? this.now() : 0;
     const stats = patch(this.host, previous, next);
+    this.lastPatchMs = measure ? this.now() - patchStart : 0;
 
     // Same task as the mutation: a caret that lands a frame late reads as lag
     // even when the glyph did not.
