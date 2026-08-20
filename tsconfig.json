@@ -1,0 +1,14 @@
+{
+  "//": "Solution file. `tsc --build` walks the references in dependency order.",
+  "files": [],
+  "references": [
+    { "path": "./packages/core" },
+    { "path": "./packages/dom" },
+    { "path": "./packages/persistence" },
+    { "path": "./packages/sync" },
+    { "path": "./packages/media" },
+    { "path": "./packages/community" },
+    { "path": "./packages/perf" },
+    { "path": "./apps/web" }
+  ]
+}

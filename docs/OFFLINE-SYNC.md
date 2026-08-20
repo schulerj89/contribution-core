@@ -1,0 +1,131 @@
+# Offline Drafts and Sync
+
+Goal: **every edit survives connectivity failure, tab close, and refresh.**
+No edit is ever waiting on a network round trip to become real.
+
+## Principle
+
+The local document is **canonical**. The server is a replica. There is no state
+in which the UI shows something the local store does not have, and no state in
+which the user waits for the network to see their own character.
+
+```
+edit
+  → local canonical state      synchronous, in the hot path
+  → append to op log           synchronous, in-memory
+  → IndexedDB                  batched, post-paint
+  → sync queue                 batched, post-paint
+  → transport → server ack     async, retried
+  → prune acked ops from log
+```
+
+## Storage layout (IndexedDB)
+
+```
+db: contribution-drafts (v1)
+
+store: drafts        key: draftId
+  { draftId, document, schemaVersion, updatedAt, lastAckedSeq }
+
+store: oplog         key: [draftId, seq]        index: by-draft
+  { draftId, seq, opId, clientId, baseVersion, op, createdAt, acked }
+
+store: media         key: uploadId
+  { uploadId, draftId, fileMeta, chunkManifest, uploadedChunks[], status }
+```
+
+Two-tier by design: a **snapshot** plus a **tail log**. Recovery replays only
+the tail, so startup cost is bounded by unsaved edits rather than document
+history. The snapshot is rewritten on idle when the tail exceeds ~200 ops.
+
+Writes are batched (flush on idle, or every 500ms, or every 64 ops — whichever
+first). The ceiling matters: it bounds worst-case data loss to a known,
+statable quantity instead of "however long the user typed without a gap."
+
+## Recovery
+
+On open:
+
+1. Load snapshot for `draftId`.
+2. Replay unacked oplog entries with `seq > snapshot.seq` through `apply`.
+3. Resulting document is canonical. Unacked ops go straight back on the queue.
+4. Restore media upload state from the `media` store; resumable uploads
+   re-enter the FSM at `interrupted`.
+
+Because replay uses the same `apply` as live editing, recovery cannot drift from
+normal operation — there is no second code path to keep in sync. This is the
+main practical payoff of "operations are data."
+
+## Sync state machine
+
+```
+            ┌──────────┐
+            │  offline │◀────── connectivity lost (any state)
+            └────┬─────┘
+        online   │
+            ┌────▼─────┐  queue empty   ┌──────────┐
+            │  queued  │───────────────▶│   idle   │
+            └────┬─────┘                └────┬─────┘
+       flush     │                           │ new op
+            ┌────▼─────┐                     │
+            │ sending  │◀────────────────────┘
+            └────┬─────┘
+     ack ✓  ┌────┴────┐  network/5xx        ┌───────────┐
+       ◀────┤         ├────────────────────▶│ retrying  │──backoff──┐
+            │         │                     └───────────┘           │
+            │         │  409 baseVersion    ┌───────────┐           │
+            │         └────────────────────▶│ conflict  │           │
+            └──────────┘                    └───────────┘           │
+                  ▲──────────────────────────────────────────────────┘
+```
+
+States: `offline | idle | queued | sending | retrying | conflict`.
+This state set and its transitions are part of the cross-platform contract.
+
+**Retry:** exponential backoff with full jitter, capped at 30s. Jitter is not
+decoration — without it, every client that lost a shared backend reconnects in
+the same instant.
+
+**Idempotency:** each op carries a client-generated `opId` (UUID). The server
+dedupes by `opId`, so replaying an op that was actually delivered but whose ack
+was lost is a no-op. Without this, the common failure — ack lost on a flaky
+connection — silently duplicates text.
+
+**Batching:** ops flush in ordered batches per draft. Order is preserved within
+a draft because operations are not commutative (`SplitBlock` then `InsertText`
+into the new block is not reorderable).
+
+## What this is, and is not
+
+**Is:** a versioned, single-writer operation log with acknowledgement, replay,
+idempotency, and recovery. That covers offline editing, refresh recovery, queued
+replay, reconnect, and visible sync state — the entire demo.
+
+**Is not:** operational transformation, and not a CRDT. There is no correct
+concurrent multi-writer merge here.
+
+On a `baseVersion` conflict the prototype enters `conflict`, keeps the local
+document intact in a backup snapshot, and surfaces the state in the UI. It does
+not silently pick a winner.
+
+This is stated plainly because the alternative — claiming CRDT semantics on top
+of a last-writer-wins log — would be a claim we could not defend in review and
+could not test. If concurrent editing were a requirement, the right move is a
+real CRDT library (Yjs/Automerge) with the operation log kept as the persistence
+and offline layer beneath it. The seam is intentionally left in the right place
+for that swap: `sync` depends only on `core`'s operation types, so replacing the
+merge strategy does not touch the editor.
+
+## Failure Lab hooks
+
+The mock transport is driven by a controllable profile so failures are
+repeatable rather than anecdotal:
+
+```ts
+{ mode: 'online' | 'high-latency' | 'intermittent' | 'offline',
+  latencyMs, jitterMs, failureRate, dropAckRate }
+```
+
+`dropAckRate` specifically exercises the idempotency path — deliver the op,
+throw away the ack, force the replay, assert no duplication. That bug is
+invisible until you test for it deliberately.

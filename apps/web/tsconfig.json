@@ -1,0 +1,22 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "types": ["vite/client"],
+    "noEmit": false
+  },
+  "include": ["src/**/*"],
+  "exclude": ["dist", "e2e", "**/*.test.ts", "**/*.test.tsx"],
+  "references": [
+    { "path": "../../packages/core" },
+    { "path": "../../packages/dom" },
+    { "path": "../../packages/persistence" },
+    { "path": "../../packages/sync" },
+    { "path": "../../packages/media" },
+    { "path": "../../packages/community" },
+    { "path": "../../packages/perf" }
+  ]
+}

@@ -1,0 +1,8 @@
+# Normalize to LF in the repo. Conformance fixtures are compared by other
+# clients on other platforms; line-ending drift would show up as spurious
+# fixture failures.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.webm binary
+*.mp4 binary

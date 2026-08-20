@@ -1,0 +1,23 @@
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Benchmark output is generated; committed baselines live in bench/baselines/
+bench/results/
+!bench/baselines/
+
+test-results/
+playwright-report/
+blob-report/
+.playwright/
+
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.local
+.env
+.env.*
+!.env.example

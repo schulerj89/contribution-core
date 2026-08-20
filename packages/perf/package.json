@@ -1,0 +1,18 @@
+{
+  "name": "@contribution/perf",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Latency instrumentation and the deterministic benchmark harness.",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "build": "tsc --build",
+    "test": "vitest run",
+    "bench": "node ./scripts/run-bench.mjs"
+  },
+  "dependencies": {
+    "@contribution/core": "workspace:*"
+  }
+}

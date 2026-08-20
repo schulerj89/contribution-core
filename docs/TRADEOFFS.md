@@ -1,0 +1,207 @@
+# Tradeoffs and Risks
+
+Decisions worth arguing about, with the cost stated rather than implied. Format:
+**decision → why → what it costs → when it should be revisited.**
+
+---
+
+## 1. Custom editor core instead of ProseMirror / Lexical / Slate
+
+**Why.** The prototype's purpose is to expose latency and architecture
+decisions. A mature library makes exactly those decisions for you and hides
+them behind a good API. We would end up demonstrating that ProseMirror is well
+engineered — which is true, and not the question.
+
+**Cost.** Real and compounding. Production editors die on: IME composition,
+Android soft keyboards (which lie about their input events), accessibility tree
+semantics, paste sanitization from Word/Docs, RTL and bidi, browser selection
+quirks, drag-and-drop, spellcheck integration, collaborative cursors. We handle
+approximately none of these.
+
+**Mitigation.** Scope is capped hard: paragraphs, headings, bold, italic, links,
+media. No lists, tables, nesting, or collaborative cursors.
+
+**Production recommendation, stated plainly.** For a real product at Reddit's
+scale, use ProseMirror or Lexical for the document model and rendering, and keep
+the *surrounding* architecture from this prototype — the operation log, the
+offline queue, the media FSM, the policy contracts, the measurement harness.
+That is where the durable value is. The editor core is the demonstration, not
+the recommendation.
+
+**Revisit:** immediately, if this moved toward production.
+
+---
+
+## 2. `contenteditable` + `preventDefault` on every input
+
+**Why.** Determinism. If the browser mutates the DOM, we have DOM we did not
+model, cannot invert, and cannot replay. Owning the mutation is what makes the
+operation log trustworthy.
+
+**Cost.** IME, autocorrect, predictive text, and some Android keyboards need the
+browser to own the DOM mid-word. We special-case composition
+([HOT-PATH.md](./HOT-PATH.md)), during which we lose per-keystroke operation
+granularity and our own latency measurement.
+
+**Alternative rejected.** A fully synthetic surface (hidden input + custom caret
+rendering) gives total control and destroys accessibility, native selection
+gestures, and mobile text interaction. Worse tradeoff.
+
+**Revisit:** if IME users are a meaningful segment — then a library (see 1).
+
+---
+
+## 3. Bypassing React for the editable surface
+
+**Why.** Control over scheduling on the one path where 16ms is not good enough,
+and reconciliation cost proportional to edited blocks rather than rendered ones.
+
+**Cost.** Two rendering systems in one application. A boundary where bugs live.
+New contributors must learn which side they are on. Some React ecosystem tooling
+(devtools inspection of editor content) does not apply.
+
+**Mitigation.** The boundary is exactly one component, one ref, no shared mutable
+state, and the direction of data flow is one-way (core → React via subscription).
+
+**Explicitly not claimed:** that React is unsuitable for this app. React owns
+most of the UI, and that is the right default. This is a targeted exception with
+a measurable justification, and if the HUD shows React keeping the P99 under
+budget, the exception should be removed.
+
+**Revisit:** at Milestone 6, with real numbers. If React commits are not in the
+tail, delete this complexity.
+
+---
+
+## 4. Operation log instead of OT or CRDT
+
+**Why.** Correct and testable for single-writer offline editing, which is the
+actual requirement. OT and CRDT are weeks of work whose failure modes cannot be
+honestly validated in a prototype.
+
+**Cost.** No correct concurrent multi-writer merge. `baseVersion` conflicts
+resolve as server-wins with a local backup and a visible conflict state.
+
+**Why it is stated rather than glossed.** Claiming CRDT semantics over a
+last-writer-wins log is a claim that survives a demo and fails in production,
+which is the worst kind.
+
+**Revisit:** if multi-device concurrent editing becomes a requirement. The seam
+is deliberately in the right place — `sync` depends only on `core`'s operation
+types — so Yjs/Automerge could slot in with the operation log kept beneath it as
+the persistence layer.
+
+---
+
+## 5. Flat block list instead of a nested tree
+
+**Why.** `O(1)` block lookup, trivial keyed DOM diff, simpler operations.
+Contributions are a sequence of blocks.
+
+**Cost.** No nested structures (list inside quote inside list).
+
+**Migration path.** Additive: a `parentId` field on `Block`. Left open on
+purpose.
+
+---
+
+## 6. `O(blocks)` reference copy per keystroke
+
+**Why.** Structural sharing gives cheap identity diffs and free undo snapshots.
+The block array clone is references only.
+
+**Cost.** Grows linearly with block count. Negligible at ~1K blocks; not free at
+50K.
+
+**Mitigation.** Milestone 7 measures it. If it appears in the P99, the fix is a
+chunked or persistent list structure.
+
+**Deliberately deferred:** we are not paying that complexity before the
+benchmark asks for it. Recording the ceiling now is the point — it should be a
+known limit, not a discovery.
+
+---
+
+## 7. UTF-16 code-unit offsets
+
+**Why.** Matches JS strings and DOM selection exactly, so the hot path needs
+zero conversion.
+
+**Cost.** Not grapheme clusters. Emoji with modifiers, flags, and ZWJ sequences
+span multiple units. Naive cursor movement splits them.
+
+**Mitigation.** Grapheme awareness lives in the **input adapter** (using
+`Intl.Segmenter`), never in the model. Swift must convert from `String.Index`
+at its boundary. Covered by conformance fixtures because this is a classic
+cross-platform divergence.
+
+---
+
+## 8. Upload state kept out of the document
+
+**Why.** Progress ticks are not part of the contribution. Putting them in the
+document would make every tick an undo entry, an oplog append, and a sync
+payload — and would make undo step backwards through upload progress.
+
+**Cost.** Two stores to keep consistent, and orphan handling (media block
+deleted mid-upload must cancel the upload; upload completing after its block was
+removed must be garbage-collected).
+
+**Mitigation.** Explicit reconciliation on document change, tested.
+
+---
+
+## 9. Mocked services (recommendations, upload backend, sync server)
+
+**Why.** Deterministic, seeded mocks make failure scenarios repeatable and tests
+assertable. A demo depending on a live service is a demo that fails on stage.
+
+**Cost.** Nothing is validated against real network conditions, real latency
+distributions, or real ranking behavior. Real backends surface problems mocks
+cannot.
+
+**Explicitly not claimed:** that this validates production behavior. It
+validates *client* behavior under specified conditions.
+
+---
+
+## 10. Measurement fidelity
+
+**Why.** True photon latency is not observable from JavaScript. We use two
+imperfect methods that fail differently ([PERFORMANCE.md](./PERFORMANCE.md)).
+
+**Cost.** No single authoritative number. Method A is precise about a slightly
+wrong quantity; Method B is coarse about the right one.
+
+**Risk.** A reader treats the estimate as ground truth.
+
+**Mitigation.** Every reported number ships with its method, scenario, and
+environment. The repo never reports a number it did not measure.
+
+---
+
+## 11. pnpm workspace with seven packages
+
+**Why.** Package boundaries are enforceable (`hoist=false` plus
+`scripts/check-boundaries.mjs`); folder boundaries are not. The layering is the
+architecture, so it should fail the build when violated.
+
+**Cost.** More ceremony than a single package: seven `package.json` files,
+project references, a slower cold install.
+
+**Judgment.** Worth it here specifically because the dependency direction *is*
+the thesis. In a product repo of this size it would likely be over-engineering,
+and that is worth saying out loud.
+
+---
+
+## Open questions
+
+- Does bypassing React for the editable surface actually show up in the P99, or
+  is it complexity bought on a hunch? **Milestone 6 decides with data.** If the
+  data says no, item 3 should be deleted.
+- Is the 500ms / 64-op persistence flush ceiling the right bound for worst-case
+  data loss?
+- Should `ContributionIntent` be computed in a Worker at 100K chars, or is idle
+  scheduling sufficient?
+- Where exactly does the `O(blocks)` copy stop being free? Milestone 7 answers.
