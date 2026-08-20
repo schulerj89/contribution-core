@@ -3,14 +3,13 @@ import { Composer } from './Composer.js';
 import { MILESTONES } from './milestones.js';
 
 /**
- * Milestone 1 shell.
+ * The app shell: a working composer plus an honest status board.
  *
- * Intentionally a status board rather than a fake composer: the editor surface
- * arrives in Milestone 3 and the HUD in Milestone 6, and a mocked-up UI that
- * looked finished would misrepresent what has actually been built.
- *
- * The import of SCHEMA_VERSION is doing real work — it proves the workspace
- * dependency graph and TypeScript project references resolve end to end.
+ * The status board stays because it is load-bearing for honesty — a UI that
+ * looked finished would misrepresent what has been built. Most of the
+ * contribution journey (persist, sync, media, community, publish) does not
+ * exist yet, and the milestone list says so on screen rather than only in the
+ * docs.
  */
 export function App() {
   const done = MILESTONES.filter((m) => m.status === 'done').length;

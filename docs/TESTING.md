@@ -51,7 +51,7 @@ code works; this verifies that the **architecture** still holds. Without it,
 
 The React-commit half of this arrives with §5.
 
-## 5. React render accounting — *not built (Milestone 5)*
+## 5. React render accounting — *not built (Milestone 7)*
 
 ```
 type 50 characters → assert React commits ≤ bound
@@ -85,11 +85,11 @@ here is a claim only a genuine input pipeline can check.
 
 - **IME composition** via CDP `Input.imeSetComposition` — the biggest current
   gap; `editor.ts` composition handling has no test at all.
-- **Recovery** (M8) — type, kill the page mid-flight, reopen, assert the draft
+- **Recovery** (M5) — type, kill the page mid-flight, reopen, assert the draft
   including unflushed tail ops.
-- **Offline** (M9) — `context.setOffline(true)`, keep editing, assert edits
+- **Offline** (M6) — `context.setOffline(true)`, keep editing, assert edits
   persist and queue; reconnect; assert replay and ack; assert no duplication.
-- **Lost-ack idempotency** (M9) — deliver op, drop ack, force replay, assert no
+- **Lost-ack idempotency** (M6) — deliver op, drop ack, force replay, assert no
   duplicated text.
 - **Media interruption** (M11) — fail at 60%, assert the editor is still
   interactive (type during the failure and verify the character lands),

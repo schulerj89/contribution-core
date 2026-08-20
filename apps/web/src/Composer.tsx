@@ -18,9 +18,9 @@ import { MetricsPanel } from './Metrics.js';
  * by @contribution/dom. React owns the toolbar and the stats readout, which
  * update at most once per frame via the post-paint scheduler.
  *
- * Milestone 5 replaces the ad-hoc `useSyncExternalStore` here with selector
+ * Milestone 7 replaces the ad-hoc `useSyncExternalStore` here with selector
  * subscriptions, so the toolbar stops re-rendering on plain text entry. That it
- * currently DOES re-render is the baseline Milestone 5 has to improve on — and
+ * currently DOES re-render is the baseline Milestone 7 has to improve on — and
  * the counter below makes it visible rather than theoretical.
  */
 interface Wiring {
@@ -154,7 +154,7 @@ function Toolbar({ editor }: { editor: ContributionEditor | null }) {
       <button type="button" disabled={!snapshot?.canRedo} onClick={() => editor?.redo()}>
         Redo
       </button>
-      <span className="toolbar__renders" title="Toolbar React renders — Milestone 5 drives this down">
+      <span className="toolbar__renders" title="Toolbar React renders — Milestone 7 drives this down">
         renders: {renders.current}
       </span>
     </div>

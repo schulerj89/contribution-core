@@ -196,7 +196,7 @@ fixed; each operation now scans once.
 alongside `blocks`, which would make lookup `O(1)` and leave only the `O(B)`
 reference copy. It is not built yet because it has a real cost — the map must be
 rebuilt on every structural change, and `Document` is currently plain
-serializable data with no derived state. Milestone 7 measures whether this shows
+serializable data with no derived state. Milestone 9 measures whether this shows
 up in the P99 of a realistic document; if it does, the map (and possibly a
 chunked persistent list) is the answer. Recording the ceiling now is the point —
 it should be a known limit, not a discovery.

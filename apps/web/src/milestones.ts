@@ -6,17 +6,23 @@ export interface Milestone {
   readonly status: MilestoneStatus;
 }
 
-/** Mirrors the table in docs/ARCHITECTURE.md §12. */
+/**
+ * Mirrors the table in docs/ARCHITECTURE.md §12.
+ *
+ * Persistence and offline sync were pulled ahead of the React and measurement
+ * work after Milestone 4: the performance picture is already in focus, and the
+ * editor loses everything on refresh until 5 lands. Reasoning in ARCHITECTURE §12.
+ */
 export const MILESTONES: readonly Milestone[] = [
   { id: 1, title: 'Architecture docs + repo structure', status: 'done' },
   { id: 2, title: 'Pure TypeScript contribution core', status: 'done' },
   { id: 3, title: 'Minimal browser editor', status: 'done' },
   { id: 4, title: 'Input→paint instrumentation', status: 'done' },
-  { id: 5, title: 'React shell + subscriptions', status: 'next' },
-  { id: 6, title: 'Performance HUD + benchmark harness', status: 'planned' },
-  { id: 7, title: 'Large-document stress testing', status: 'planned' },
-  { id: 8, title: 'IndexedDB draft persistence', status: 'planned' },
-  { id: 9, title: 'Offline queue + mocked sync', status: 'planned' },
+  { id: 5, title: 'IndexedDB draft persistence', status: 'next' },
+  { id: 6, title: 'Offline queue + mocked sync', status: 'planned' },
+  { id: 7, title: 'React shell + subscriptions', status: 'planned' },
+  { id: 8, title: 'Performance HUD + benchmark harness', status: 'planned' },
+  { id: 9, title: 'Large-document stress testing', status: 'planned' },
   { id: 10, title: 'Community policies + recommendations', status: 'planned' },
   { id: 11, title: 'Resumable media upload', status: 'planned' },
   { id: 12, title: 'Failure Lab', status: 'planned' },

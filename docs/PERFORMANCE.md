@@ -202,7 +202,7 @@ Revised targets are below.
 with the frame-pacing probe, which reports **zero** dropped frames over the same
 period. Candidate causes not yet distinguished: input delivery latency before
 our handler, Playwright's synthetic key pacing, the 500ms metrics-panel
-re-render, GC. **Open — Milestone 6 investigates with the proper harness.**
+re-render, GC. **Open — Milestone 8 investigates with the proper harness.**
 No claim is made about it until then.
 
 ### Correction: Method A is biased LOW, not high

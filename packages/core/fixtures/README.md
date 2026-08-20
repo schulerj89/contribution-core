@@ -55,7 +55,7 @@ the contract quietly becomes a Web-only contract.
 | --- | --- |
 | `policy/validation.json` | Milestone 10 |
 | `intent/derivation.json` | Milestone 10 |
-| `sync/state-machine.json` | Milestone 9 |
+| `sync/state-machine.json` | Milestone 6 |
 | `media/upload-fsm.json` | Milestone 11 |
 
 ## Runner

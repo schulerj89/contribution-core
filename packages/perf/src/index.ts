@@ -7,7 +7,7 @@
  * without importing @contribution/dom (docs/ARCHITECTURE.md §1).
  *
  * Milestone 4 implements both measurement methods, the platform observers, and
- * JSON export. The HUD and the benchmark harness are Milestone 6.
+ * JSON export. The HUD and the benchmark harness are Milestone 8.
  *
  * The one rule this package exists to enforce: a latency number is meaningless
  * without its method, scenario, and environment, so nothing here lets you

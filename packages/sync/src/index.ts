@@ -9,7 +9,7 @@
  * This package depends only on core's operation types, which is what would let
  * a real CRDT slot in later without touching the editor.
  *
- * Milestone 1 ships contracts. Implementation lands in Milestone 9.
+ * Milestone 1 ships contracts. Implementation lands in Milestone 6.
  */
 
 import type {

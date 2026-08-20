@@ -68,8 +68,15 @@ most of the UI, and that is the right default. This is a targeted exception with
 a measurable justification, and if the HUD shows React keeping the P99 under
 budget, the exception should be removed.
 
-**Revisit:** at Milestone 6, with real numbers. If React commits are not in the
-tail, delete this complexity.
+**Revisit:** at Milestone 7, when render accounting produces the decisive
+number, and again at 8 when the HUD shows it live. If React commits are not in
+the tail, delete this complexity.
+
+**Note after Milestone 4:** the measurement so far makes this exception *less*
+obviously justified, not more. The whole synchronous input task is under 1ms;
+the budget is dominated by waiting for vsync, which React could not have made
+worse. Reordering pushed the deciding test from 5 to 7 — so this stays an open
+question for longer than planned, and that delay is a cost of the reorder.
 
 ---
 
@@ -113,7 +120,7 @@ The block array clone is references only.
 **Cost.** Grows linearly with block count. Negligible at ~1K blocks; not free at
 50K.
 
-**Mitigation.** Milestone 7 measures it. If it appears in the P99, the fix is a
+**Mitigation.** Milestone 9 measures it. If it appears in the P99, the fix is a
 chunked or persistent list structure.
 
 **Deliberately deferred:** we are not paying that complexity before the
@@ -366,10 +373,10 @@ which would mean it does not belong in this queue.
 ## Open questions
 
 - Does bypassing React for the editable surface actually show up in the P99, or
-  is it complexity bought on a hunch? **Milestone 6 decides with data.** If the
+  is it complexity bought on a hunch? **Milestone 8 decides with data.** If the
   data says no, item 3 should be deleted.
 - Is the 500ms / 64-op persistence flush ceiling the right bound for worst-case
   data loss?
 - Should `ContributionIntent` be computed in a Worker at 100K chars, or is idle
   scheduling sufficient?
-- Where exactly does the `O(blocks)` copy stop being free? Milestone 7 answers.
+- Where exactly does the `O(blocks)` copy stop being free? Milestone 9 answers.

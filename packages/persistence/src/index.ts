@@ -4,7 +4,7 @@
  * Two-tier by design: a snapshot plus a tail log, so recovery cost is bounded
  * by unsaved edits rather than document history. See docs/OFFLINE-SYNC.md.
  *
- * Milestone 1 ships contracts. Implementation lands in Milestone 8.
+ * Milestone 1 ships contracts. Implementation lands in Milestone 5.
  */
 
 import type {

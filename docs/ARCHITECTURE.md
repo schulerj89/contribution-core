@@ -1,14 +1,15 @@
 # Contribution Core — Architecture Plan
 
-> Status: **Milestone 3 of 13.** Built: the pure core (§4), the browser editor
-> and hot path (§2), and the boundary enforcement (§1). Not built: persistence,
-> sync, media, community, and — importantly — the measurement (§10).
+> Status: **Milestone 4 of 13.** Built: the pure core (§4), the browser editor
+> and hot path (§2), the measurement (§10), and the boundary enforcement (§1).
+> Not built: persistence, sync, media, community — which means everything typed
+> is lost on refresh, and the offline-first claim in §5 is entirely unexercised.
 >
-> Everything described in the future tense is not built yet. **No latency has
-> been measured.** The targets in §10 are goals. The only measured number in this
-> repo is the `apply()` microbenchmark in HOT-PATH.md; benchmark results will
-> live in `bench/results/*.json` and be reproduced in `docs/PERFORMANCE.md`
-> **only after they have actually been run.**
+> Latency has now been measured; the results and their caveats are in
+> [PERFORMANCE.md](./PERFORMANCE.md). Measuring also showed the original §10
+> targets to be a specification error, and they have been replaced. Everything
+> still described in the future tense is not built, and no number appears in
+> this repo that was not produced by a run.
 
 ---
 
@@ -193,7 +194,7 @@ Three decisions worth defending:
   tree walk on every position resolution. A block list makes "find the block for
   this position" a flat `O(blocks)` scan — see the measured cost model in
   [HOT-PATH.md](./HOT-PATH.md), and the index-map option deferred until
-  Milestone 7 says it is needed.
+  Milestone 9 says it is needed.
 - **Block-local offsets.** A document-global character offset would make every
   keystroke in a 100K-char document an `O(n)` rescan to locate the block. Local
   offsets keep the cost proportional to the *edited block*, which is what the
@@ -450,7 +451,7 @@ Full detail in **[docs/TESTING.md](./TESTING.md)**.
   identity; undo/redo to arbitrary depth returns to a visited state.
 - **Conformance fixtures** — the JSON vectors from §9, runnable by other clients.
 - **Browser** (Playwright) — real typing today; real IndexedDB, refresh-recovery,
-  forced offline, and media interruption arrive with M8–M11.
+  forced offline, and media interruption arrive with M5–M11.
 - **Hot-path guard tests** — the ban list in §2, mechanically enforced: spy on
   `fetch`/IndexedDB/`JSON.stringify`, dispatch a keystroke, assert zero calls
   before paint. This turns "we keep networking off the typing path" from a
@@ -459,9 +460,9 @@ Full detail in **[docs/TESTING.md](./TESTING.md)**.
   important, break the implementation and confirm it goes red. This has caught
   more than coverage has, including two suites that were green at 100% coverage
   while the bug they were meant to catch was live.
-- **React render accounting** *(M5)* — assert that N keystrokes cause a bounded
+- **React render accounting** *(M7)* — assert that N keystrokes cause a bounded
   number of commits, and that the toolbar does not re-render on plain text entry.
-- **Benchmarks** *(M6)* — deterministic, seeded, repeatable; JSON output; run on
+- **Benchmarks** *(M8)* — deterministic, seeded, repeatable; JSON output; run on
   the scenario matrix (1K/10K/50K/100K chars × insert/paste/format/undo bursts).
 
 Load testing here means *document* and *failure* load, not server RPS: large
@@ -472,23 +473,48 @@ documents, burst input, CPU contention, and the network state matrix
 
 ## 12. Milestones
 
-| # | Milestone | Exit criteria |
-| --- | --- | --- |
-| 1 | **Architecture docs + repo structure** | Workspace builds, typechecks, boundary check passes, contracts written |
-| 2 | Pure TS core | Ops + undo/redo + property tests green, zero deps verified |
-| 3 | **Minimal browser editor** | Done. Typing works in a real browser; patch provably touches only changed blocks |
-| 4 | Input→paint instrumentation | Both measurement methods live, JSON export |
-| 5 | React shell + subscriptions | Render accounting proves toolbar doesn't re-render on typing |
-| 6 | Perf HUD + benchmark harness | `pnpm bench` produces comparable JSON |
-| 7 | Large-document stress | 100K-char scenario runs; results recorded honestly, pass or fail |
-| 8 | IndexedDB drafts | Refresh recovers draft; writes provably off hot path |
-| 9 | Offline queue + mock sync | Offline edit → reconnect → replay → ack |
-| 10 | Community policies + recommendations | Debounced, abortable, adding `poll` format touches 2 files |
-| 11 | Resumable media | 60% → fail → editable → reconnect → resume |
-| 12 | Failure Lab | All failure scenarios toggleable and repeatable |
-| 13 | Docs + demo polish | 90-second demo runs end to end |
+| # | Milestone | Exit criteria | Status |
+| --- | --- | --- | --- |
+| 1 | Architecture docs + repo structure | Workspace builds, typechecks, boundary check passes, contracts written | ✅ |
+| 2 | Pure TS core | Ops + undo/redo + property tests green, zero deps verified | ✅ |
+| 3 | Minimal browser editor | Typing works in a real browser; patch provably touches only changed blocks | ✅ |
+| 4 | Input→paint instrumentation | Both measurement methods live, JSON export | ✅ |
+| 5 | **IndexedDB drafts** | **Refresh recovers draft; writes provably off hot path** | ← next |
+| 6 | Offline queue + mock sync | Offline edit → reconnect → replay → ack | |
+| 7 | React shell + subscriptions | Render accounting proves toolbar doesn't re-render on typing | |
+| 8 | Perf HUD + benchmark harness | `pnpm bench` produces comparable JSON | |
+| 9 | Large-document stress | 100K-char scenario runs; results recorded honestly, pass or fail | |
+| 10 | Community policies + recommendations | Debounced, abortable, adding `poll` format touches 2 files | |
+| 11 | Resumable media | 60% → fail → editable → reconnect → resume | |
+| 12 | Failure Lab | All failure scenarios toggleable and repeatable | |
+| 13 | Docs + demo polish | 90-second demo runs end to end | |
 
-Milestones 1-3 are complete. Milestone 4 is next.
+### Why persistence moved from 8 to 5
+
+Reordered after Milestone 4, on evidence rather than preference.
+
+The original order front-loaded performance work: React subscriptions, HUD, and
+stress testing before persistence. Two things changed that:
+
+1. **The performance question is largely answered.** Milestone 4 measured
+   `apply()` and the DOM patch at or near timer resolution, and the whole
+   synchronous input task under 1ms at 50K characters
+   ([PERFORMANCE.md](./PERFORMANCE.md)). The remaining perf work — render
+   accounting, the HUD, stress scenarios — sharpens a picture that is already
+   in focus. It is no longer the biggest unknown.
+2. **The editor is unusable without persistence.** Everything typed is lost on
+   refresh. A composer you cannot close the tab on is a demo, not a tool, and
+   the offline-first claim in §5 is completely unexercised.
+
+Persistence and the offline queue are also one story — an operation log written
+to IndexedDB and then drained to a transport — so building them together avoids
+designing the log twice.
+
+**What this defers, and the risk of deferring it.** Render accounting (now 7) is
+the test that would prove the React-bypass in §3 earns its complexity. Until it
+runs, that remains a justified-by-reasoning decision rather than a
+justified-by-data one, and §13.5 stays open. The toolbar render counter visible
+in the app is the interim signal.
 
 ---
 
@@ -523,7 +549,7 @@ actually sink this:
    React is unsuitable for the app.
 6. **`O(blocks)` array clone per keystroke.** Structural sharing clones the block
    array (references only) on each edit. At ~1K blocks this is negligible; it is
-   not free at 50K blocks. If Milestone 7 shows it in the P99, the fix is a
+   not free at 50K blocks. If Milestone 9 shows it in the P99, the fix is a
    chunked/persistent list — deferred until the benchmark says so, and recorded
    here so the ceiling is known rather than discovered.
 

@@ -10,7 +10,7 @@ import type { ContributionEditor } from '@contribution/dom';
  * that re-rendered on every keystroke would be its own hot path, and would show
  * up in the numbers it is displaying.
  *
- * This is not the HUD — that is Milestone 6, with the full scenario matrix and
+ * This is not the HUD — that is Milestone 8, with the full scenario matrix and
  * baseline comparison. This exists so Milestone 4's claim ("both methods live,
  * JSON export") is something you can see rather than take on trust.
  */

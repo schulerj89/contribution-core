@@ -4,10 +4,10 @@ An architecture prototype for a contribution composer — the journey from
 *"I have something to share"* to *published*, including the parts that are not
 an editor.
 
-> **Milestone 4 of 13.** There is a working editor: type, format, split blocks,
+> **Milestone 4 of 13 complete; 5 (persistence) next.** There is a working editor: type, format, split blocks,
 > undo, redo. Underneath it are the pure TypeScript core (document model, nine
 > operations with inverses, coalescing undo, serialization) and a DOM layer that
-> patches only the blocks that changed. Covered by 222 unit and property tests,
+> patches only the blocks that changed. Covered by 261 unit and property tests,
 > 15 cross-platform conformance fixtures, and 8 real-browser end-to-end tests.
 >
 > Latency is now measured, with both methods live and JSON export. First
@@ -16,8 +16,30 @@ an editor.
 > input→paint targets turned out to be a specification error — a 4ms P50 is not
 > achievable on a 60Hz display by any editor, because waiting for the next
 > vsync alone averages ~8ms. Targets revised accordingly.
->
-> Persistence, sync, media, and community land in the milestones that follow.
+
+## Can you use it?
+
+Not yet, and the reason is specific: **nothing survives a refresh.** The
+document lives entirely in memory. Verified in a real browser:
+
+| | |
+| --- | --- |
+| type, paste, format, split blocks, undo/redo | ✅ works |
+| select-all → delete → keep typing | ✅ works |
+| **survives a refresh** | ❌ **Milestone 5** |
+| attach media | ❌ Milestone 11 |
+| pick a community / see its rules | ❌ Milestone 10 |
+| publish | ❌ Milestone 13 |
+
+So it is a working editor *surface*, not a tool you would write anything real
+in — you would lose the first thing you wrote. Persistence was pulled forward
+from 8 to 5 for exactly that reason; the reasoning is in
+[ARCHITECTURE.md §12](docs/ARCHITECTURE.md).
+
+Two further gaps worth knowing about, both real and both currently untested:
+**IME composition** (anyone typing Chinese, Japanese, or Korean) and
+**word-delete** (Ctrl+Backspace), which is handed back to the browser and so
+falls outside the operation log.
 
 ```bash
 pnpm install && pnpm dev     # http://localhost:5173 — type in the composer
@@ -37,7 +59,7 @@ must be provably somewhere else.
 ## Structure
 
 ```
-apps/web                  React shell, HUD, Failure Lab
+apps/web                  React shell + metrics panel (HUD and Failure Lab: M8, M12)
 packages/core             pure TS domain — zero dependencies, no DOM, no clock
 packages/dom              input adapter + DOM renderer (owns the editable subtree)
 packages/persistence      IndexedDB drafts + operation log
