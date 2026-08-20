@@ -74,7 +74,11 @@ export type KeyboardCommand = InputIntent | 'undo' | 'redo';
  * from the model.
  */
 export function intentFromKeyboardEvent(event: KeyboardEvent): KeyboardCommand | null {
-  const accel = event.metaKey || event.ctrlKey;
+  // Ctrl+Alt is AltGr on Windows and Linux: pressing it sets BOTH flags. Left
+  // as a plain `ctrlKey` check, AltGr+B fires bold and — because the caller
+  // preventDefaults — makes whatever character that layout produces untypeable
+  // in the editor. Cmd+Alt is left alone; it is not an AltGr equivalent.
+  const accel = event.metaKey || (event.ctrlKey && !event.altKey);
   if (!accel) return null;
 
   switch (event.key.toLowerCase()) {

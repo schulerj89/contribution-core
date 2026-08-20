@@ -13,6 +13,7 @@
     "typecheck": "tsc --build --verbose",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
     "lint": "eslint .",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "verify": "pnpm run check:boundaries && pnpm run typecheck && pnpm run lint && pnpm run test",
@@ -23,6 +24,7 @@
   "devDependencies": {
     "@eslint/js": "^9.17.0",
     "@types/node": "^22.10.2",
+    "@vitest/coverage-v8": "2.1.9",
     "eslint": "^9.17.0",
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.18.1",

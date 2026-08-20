@@ -87,7 +87,13 @@ export class ContributionEditor {
     this.host = options.host;
     this.ids = options.ids;
     this.hooks = options.hooks ?? {};
-    this.scheduler = options.scheduler ?? createPostPaintScheduler(options.host.ownerDocument.defaultView ?? undefined);
+    this.scheduler =
+      options.scheduler ??
+      createPostPaintScheduler({
+        ...(options.host.ownerDocument.defaultView
+          ? { view: options.host.ownerDocument.defaultView }
+          : {}),
+      });
     this.now = options.now ?? (() => performance.now());
     this.doc = options.initialDocument;
 

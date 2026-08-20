@@ -19,27 +19,90 @@ export interface PostPaintScheduler {
   dispose(): void;
 }
 
-export function createPostPaintScheduler(view: Window = globalThis as unknown as Window): PostPaintScheduler {
+export interface SchedulerOptions {
+  readonly view?: Window;
+  /**
+   * Replaces the MessageChannel hop that carries work past the frame boundary.
+   *
+   * Injected by tests so delivery is deterministic. Guessing at macrotask
+   * ordering with `setTimeout(0)` is NOT a synchronization barrier for
+   * MessagePort delivery — an earlier version of the test suite did exactly
+   * that and failed roughly one run in twelve.
+   */
+  readonly postAfterFrame?: (run: () => void) => void;
+  /**
+   * Where a failing task is reported. A task that throws must not take the
+   * rest of the batch with it.
+   */
+  readonly onError?: (error: unknown) => void;
+}
+
+/**
+ * Surface the error without stopping the batch.
+ *
+ * Never rethrows synchronously — that would abort the remaining tasks, which is
+ * the exact failure this handler exists to prevent. `reportError` is the
+ * platform API for "this escaped, treat it as uncaught"; it reaches
+ * `window.onerror` and error-reporting tooling. The microtask throw is the
+ * fallback for environments that lack it.
+ */
+const defaultOnError = (error: unknown): void => {
+  const report = (globalThis as { reportError?: (error: unknown) => void }).reportError;
+  if (typeof report === 'function') report(error);
+  else
+    queueMicrotask(() => {
+      throw error;
+    });
+};
+
+export function createPostPaintScheduler(options: SchedulerOptions = {}): PostPaintScheduler {
+  const view = options.view ?? (globalThis as unknown as Window);
+  const onError = options.onError ?? defaultOnError;
+  const injectedPost = options.postAfterFrame;
+
   const tasks: (() => void)[] = [];
   let scheduled = false;
   let disposed = false;
+  // Created lazily: a scheduler whose environment has no rAF takes the timeout
+  // fallback and never needs a channel. Assigning `onmessage` starts the port,
+  // which refs the event loop and pins the closure until disposal.
+  let channel: MessageChannel | null = null;
 
-  const channel = typeof MessageChannel !== 'undefined' ? new MessageChannel() : null;
-
-  const run = (): void => {
-    scheduled = false;
+  const drain = (): void => {
     // Swap the queue first: a task that schedules more work must land in the
     // NEXT frame, not extend this one into the frame budget it was meant to
     // stay out of.
     const pending = tasks.splice(0, tasks.length);
-    for (const task of pending) task();
+    for (const task of pending) {
+      // A task may dispose the scheduler — tearing down the editor, say. The
+      // work queued behind it must not run against a destroyed host.
+      if (disposed) return;
+      try {
+        task();
+      } catch (error) {
+        // One failing task (a storage quota error, say) must not silently drop
+        // the React notification queued behind it, which would look like the
+        // UI simply stopping.
+        onError(error);
+      }
+    }
   };
 
-  if (channel) {
-    channel.port1.onmessage = () => {
-      if (!disposed) run();
-    };
-  }
+  const runFromFrame = (): void => {
+    scheduled = false;
+    drain();
+  };
+
+  const postViaChannel = (): void => {
+    if (disposed) return;
+    if (!channel) {
+      channel = new MessageChannel();
+      channel.port1.onmessage = () => {
+        if (!disposed) runFromFrame();
+      };
+    }
+    channel.port2.postMessage(null);
+  };
 
   const schedule = (task: () => void): void => {
     if (disposed) return;
@@ -48,21 +111,28 @@ export function createPostPaintScheduler(view: Window = globalThis as unknown as
     scheduled = true;
 
     const raf = view.requestAnimationFrame?.bind(view);
-    if (raf && channel) {
-      raf(() => channel.port2.postMessage(null));
-    } else {
-      // jsdom and headless environments without rAF. Ordering still holds;
-      // only the "after paint" guarantee is unavailable, and there are no
-      // pixels there anyway.
-      setTimeout(run, 0);
+
+    if (raf) {
+      raf(injectedPost ? () => injectedPost(runFromFrame) : postViaChannel);
+      return;
     }
+
+    // jsdom, headless, and background-tab-like environments without rAF.
+    // Ordering still holds; only the "after paint" guarantee is unavailable,
+    // and there are no pixels there anyway.
+    if (injectedPost) injectedPost(runFromFrame);
+    else setTimeout(runFromFrame, 0);
   };
 
   return {
     schedule,
     flushSync: () => {
-      scheduled = false;
-      run();
+      if (disposed) return;
+      // Deliberately does NOT clear `scheduled`. A frame may already be armed;
+      // letting it stay armed means the next `schedule()` reuses it instead of
+      // arming a second one. The armed frame drains an empty queue, which is a
+      // no-op.
+      drain();
     },
     dispose: () => {
       disposed = true;
@@ -71,6 +141,7 @@ export function createPostPaintScheduler(view: Window = globalThis as unknown as
         channel.port1.onmessage = null;
         channel.port1.close();
         channel.port2.close();
+        channel = null;
       }
     },
   };
