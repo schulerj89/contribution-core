@@ -29,24 +29,41 @@ Fixtures are plain JSON with **no TypeScript in them**, deliberately. The moment
 a fixture imports a TS helper it stops being runnable by other languages, and
 the contract quietly becomes a Web-only contract.
 
-## Planned coverage
+## Current coverage
 
 | Path | Contract under test |
 | --- | --- |
-| `document/round-trip.json` | `deserialize(serialize(d)) ≡ d` |
-| `operations/insert-text.json` | `InsertText` semantics, including mark inheritance |
-| `operations/split-merge.json` | Block split/merge, id handling |
-| `operations/marks-overlap.json` | Span normalization with overlapping marks |
-| `operations/inverse.json` | The exact inverse each operation produces |
-| `operations/unicode.json` | UTF-16 offsets across surrogate pairs and ZWJ sequences |
-| `history/coalescing.json` | 300ms window and adjacency boundary cases |
-| `policy/validation.json` | `(document, policy, context) → violations` |
-| `intent/derivation.json` | `ContributionIntent` field-by-field |
-| `sync/state-machine.json` | `(state, event) → state`, including illegal events |
-| `media/upload-fsm.json` | `(state, event) → state` for the upload machine |
+| `document/round-trip.json` | Every block and mark type survives serialize → deserialize |
+| `operations/insert-text-inherits-marks.json` | Boundary offsets resolve left, so typing continues a run |
+| `operations/delete-mixed-marks-inverse.json` | Mixed-mark delete inverts to one InsertText per run |
+| `operations/add-mark-partial-inverse.json` | Only the sub-ranges that changed are un-marked on undo |
+| `operations/marks-overlap.json` | Canonical mark ordering (bold, italic, link) |
+| `operations/split-merge-round-trip.json` | Split keeps block type; merge restores exactly |
+| `operations/merge-different-types.json` | Cross-type merge inverts with SplitBlock + SetBlockType |
+| `operations/utf16-offsets.json` | Offsets are UTF-16 code units; an emoji occupies two |
+| `operations/invalid-offset-throws.json` | Out-of-range operations throw, never clamp |
+| `history/coalescing-window.json` | 300ms window measured from the previous operation |
 
-Populated from Milestone 2 onward, as each contract gains an implementation to
-verify against.
+## Still to write
+
+| Path | Lands with |
+| --- | --- |
+| `policy/validation.json` | Milestone 10 |
+| `intent/derivation.json` | Milestone 10 |
+| `sync/state-machine.json` | Milestone 9 |
+| `media/upload-fsm.json` | Milestone 11 |
+
+## Runner
+
+`packages/core/src/conformance.test.ts` walks this directory and executes every
+`.json` file. It is deliberately dumb — it reads JSON and calls the public API,
+nothing else, because anything clever would be behavior a native client could
+not reproduce.
+
+Supported assertions: `then.document`, `then.inverse` (of the last operation),
+`then.undoEntryCount`, and `then.throws` (an `OperationError` code). Every
+fixture additionally asserts that its resulting document survives a
+serialization round trip.
 
 ## Deliberate divergence
 

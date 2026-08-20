@@ -1,0 +1,40 @@
+{
+  "name": "utf16-offsets",
+  "description": "Offsets count UTF-16 code units, so an astral-plane emoji occupies TWO. A client using grapheme or code-point offsets diverges here — which is exactly the bug that splits emoji in half. Swift must convert from String.Index at its boundary.",
+  "given": {
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 0,
+      "blocks": [
+        {
+          "id": "p1",
+          "type": "paragraph",
+          "spans": [{ "text": "a😀b", "marks": [] }]
+        }
+      ]
+    }
+  },
+  "when": {
+    "operations": [
+      { "at": 0, "op": { "type": "DeleteText", "blockId": "p1", "offset": 1, "length": 2 } }
+    ]
+  },
+  "then": {
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 1,
+      "blocks": [{ "id": "p1", "type": "paragraph", "spans": [{ "text": "ab", "marks": [] }] }]
+    },
+    "inverse": [
+      {
+        "type": "InsertText",
+        "blockId": "p1",
+        "offset": 1,
+        "text": "😀",
+        "marks": []
+      }
+    ]
+  }
+}

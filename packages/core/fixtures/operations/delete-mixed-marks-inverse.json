@@ -1,0 +1,44 @@
+{
+  "name": "delete-mixed-marks-inverse",
+  "description": "Deleting text that spans several mark runs inverts to ONE InsertText PER RUN. A single InsertText carries a single mark set and cannot restore mixed content — this is why ApplyResult.inverse is a list.",
+  "given": {
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 0,
+      "blocks": [
+        {
+          "id": "p1",
+          "type": "paragraph",
+          "spans": [
+            { "text": "he", "marks": [] },
+            { "text": "llo", "marks": [{ "type": "bold" }] }
+          ]
+        }
+      ]
+    }
+  },
+  "when": {
+    "operations": [
+      { "at": 0, "op": { "type": "DeleteText", "blockId": "p1", "offset": 0, "length": 5 } }
+    ]
+  },
+  "then": {
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 1,
+      "blocks": [{ "id": "p1", "type": "paragraph", "spans": [] }]
+    },
+    "inverse": [
+      { "type": "InsertText", "blockId": "p1", "offset": 0, "text": "he", "marks": [] },
+      {
+        "type": "InsertText",
+        "blockId": "p1",
+        "offset": 2,
+        "text": "llo",
+        "marks": [{ "type": "bold" }]
+      }
+    ]
+  }
+}

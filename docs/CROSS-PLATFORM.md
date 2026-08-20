@@ -26,7 +26,7 @@ fixture suite**, a set of JSON files any language can execute.
 | **Offset semantics** | UTF-16 code units, block-local | Off-by-one caret bugs; split emoji |
 | **Operation set** | Exactly the 9 ops in DOCUMENT-MODEL.md | An op one client cannot apply breaks replay |
 | **Operation semantics** | `apply` result for a given (doc, op) | Replay divergence = silent corruption |
-| **Inverse** | The exact inverse each op produces | Undo differs across devices |
+| **Inverse** | The exact inverse *list* each op produces | Undo differs across devices; a single-op inverse loses marks |
 | **Undo coalescing** | 300ms window, same block, adjacent, same kind | Undo removes a word on Web, a letter on iOS |
 | **Validation errors** | Same violations for same (doc, policy) | Passes on Web, blocked on Android |
 | **Draft lifecycle** | `draft → dirty → saving → saved → publishing → published` | Recovery logic diverges |

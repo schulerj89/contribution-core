@@ -9,8 +9,8 @@ export interface Milestone {
 /** Mirrors the table in docs/ARCHITECTURE.md §12. */
 export const MILESTONES: readonly Milestone[] = [
   { id: 1, title: 'Architecture docs + repo structure', status: 'done' },
-  { id: 2, title: 'Pure TypeScript contribution core', status: 'next' },
-  { id: 3, title: 'Minimal browser editor', status: 'planned' },
+  { id: 2, title: 'Pure TypeScript contribution core', status: 'done' },
+  { id: 3, title: 'Minimal browser editor', status: 'next' },
   { id: 4, title: 'Input→paint instrumentation', status: 'planned' },
   { id: 5, title: 'React shell + subscriptions', status: 'planned' },
   { id: 6, title: 'Performance HUD + benchmark harness', status: 'planned' },

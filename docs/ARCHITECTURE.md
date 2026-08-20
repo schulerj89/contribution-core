@@ -198,10 +198,10 @@ Three decisions worth defending:
 
   ```ts
   InsertText | DeleteText | SplitBlock | MergeBlock
-  | AddMark | RemoveMark | SetBlockType | InsertMedia | RemoveBlock
+  | AddMark | RemoveMark | SetBlockType | InsertBlock | RemoveBlock
   ```
 
-  `apply(doc, op) -> { doc, inverse }`. Because operations are data, the same
+  `apply(doc, op) -> { doc, inverse: Operation[] }`. Because operations are data, the same
   values are the undo stack, the persistence log, the sync payload, and the
   replay fixture for tests. One representation, four uses — that is what makes
   offline replay and cross-platform contracts tractable at all.

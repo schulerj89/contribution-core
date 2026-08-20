@@ -14,5 +14,7 @@
     "test": "vitest run"
   },
   "dependencies": {},
-  "devDependencies": {}
+  "devDependencies": {
+    "fast-check": "^3.23.2"
+  }
 }

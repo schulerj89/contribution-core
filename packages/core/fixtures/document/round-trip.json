@@ -1,0 +1,69 @@
+{
+  "name": "round-trip",
+  "description": "Every block type and every mark type survive serialize → deserialize unchanged. Media blocks omit absent optional fields entirely rather than emitting null, because an absent key and an explicit null are different documents on the wire.",
+  "given": {
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 7,
+      "blocks": [
+        {
+          "id": "h1",
+          "type": "heading",
+          "level": 1,
+          "spans": [{ "text": "Title", "marks": [] }]
+        },
+        {
+          "id": "p1",
+          "type": "paragraph",
+          "spans": [
+            { "text": "plain ", "marks": [] },
+            { "text": "bold", "marks": [{ "type": "bold" }] },
+            {
+              "text": "linked",
+              "marks": [
+                { "type": "italic" },
+                { "type": "link", "href": "https://example.com" }
+              ]
+            }
+          ]
+        },
+        { "id": "m1", "type": "media", "mediaId": "media-1", "alt": "a photo" },
+        { "id": "m2", "type": "media", "mediaId": "media-2" }
+      ]
+    }
+  },
+  "when": { "operations": [] },
+  "then": {
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 7,
+      "blocks": [
+        {
+          "id": "h1",
+          "type": "heading",
+          "level": 1,
+          "spans": [{ "text": "Title", "marks": [] }]
+        },
+        {
+          "id": "p1",
+          "type": "paragraph",
+          "spans": [
+            { "text": "plain ", "marks": [] },
+            { "text": "bold", "marks": [{ "type": "bold" }] },
+            {
+              "text": "linked",
+              "marks": [
+                { "type": "italic" },
+                { "type": "link", "href": "https://example.com" }
+              ]
+            }
+          ]
+        },
+        { "id": "m1", "type": "media", "mediaId": "media-1", "alt": "a photo" },
+        { "id": "m2", "type": "media", "mediaId": "media-2" }
+      ]
+    }
+  }
+}

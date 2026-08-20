@@ -1,0 +1,39 @@
+{
+  "name": "merge-different-types",
+  "description": "Merging a heading into a paragraph keeps the target's type, so the inverse needs TWO operations: SplitBlock to restore the boundary and SetBlockType to restore the absorbed block's type. SplitBlock alone would bring the heading back as a paragraph.",
+  "given": {
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 0,
+      "blocks": [
+        { "id": "p1", "type": "paragraph", "spans": [{ "text": "ab", "marks": [] }] },
+        {
+          "id": "h1",
+          "type": "heading",
+          "level": 3,
+          "spans": [{ "text": "cd", "marks": [] }]
+        }
+      ]
+    }
+  },
+  "when": {
+    "operations": [
+      { "at": 0, "op": { "type": "MergeBlock", "blockId": "h1", "intoBlockId": "p1" } }
+    ]
+  },
+  "then": {
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 1,
+      "blocks": [
+        { "id": "p1", "type": "paragraph", "spans": [{ "text": "abcd", "marks": [] }] }
+      ]
+    },
+    "inverse": [
+      { "type": "SplitBlock", "blockId": "p1", "offset": 2, "newBlockId": "h1" },
+      { "type": "SetBlockType", "blockId": "h1", "blockType": "heading", "level": 3 }
+    ]
+  }
+}

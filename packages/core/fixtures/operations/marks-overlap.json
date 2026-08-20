@@ -1,0 +1,63 @@
+{
+  "name": "marks-overlap",
+  "description": "Marks are keyed by type and serialized in canonical order (bold, italic, link). Without a canonical order two clients could produce equal-looking documents that fail deep equality.",
+  "given": {
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 0,
+      "blocks": [
+        {
+          "id": "p1",
+          "type": "paragraph",
+          "spans": [
+            { "text": "ab", "marks": [{ "type": "bold" }] },
+            { "text": "cd", "marks": [] }
+          ]
+        }
+      ]
+    }
+  },
+  "when": {
+    "operations": [
+      {
+        "at": 0,
+        "op": {
+          "type": "AddMark",
+          "range": {
+            "start": { "blockId": "p1", "offset": 0 },
+            "end": { "blockId": "p1", "offset": 4 }
+          },
+          "mark": { "type": "italic" }
+        }
+      }
+    ]
+  },
+  "then": {
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 1,
+      "blocks": [
+        {
+          "id": "p1",
+          "type": "paragraph",
+          "spans": [
+            { "text": "ab", "marks": [{ "type": "bold" }, { "type": "italic" }] },
+            { "text": "cd", "marks": [{ "type": "italic" }] }
+          ]
+        }
+      ]
+    },
+    "inverse": [
+      {
+        "type": "RemoveMark",
+        "range": {
+          "start": { "blockId": "p1", "offset": 0 },
+          "end": { "blockId": "p1", "offset": 4 }
+        },
+        "markType": "italic"
+      }
+    ]
+  }
+}

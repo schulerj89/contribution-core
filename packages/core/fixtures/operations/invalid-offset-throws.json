@@ -1,0 +1,22 @@
+{
+  "name": "invalid-offset-throws",
+  "description": "An out-of-range offset THROWS rather than clamping. A clamped operation produces a plausible-but-wrong document that then replays, persists, and syncs — silent corruption is worse than a loud failure. Every platform must reject, not repair.",
+  "given": {
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 0,
+      "blocks": [
+        { "id": "p1", "type": "paragraph", "spans": [{ "text": "ab", "marks": [] }] }
+      ]
+    }
+  },
+  "when": {
+    "operations": [
+      { "at": 0, "op": { "type": "InsertText", "blockId": "p1", "offset": 99, "text": "x" } }
+    ]
+  },
+  "then": {
+    "throws": "OFFSET_OUT_OF_RANGE"
+  }
+}

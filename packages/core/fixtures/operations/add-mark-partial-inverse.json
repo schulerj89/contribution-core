@@ -1,0 +1,60 @@
+{
+  "name": "add-mark-partial-inverse",
+  "description": "Bolding a selection that is already partly bold must invert to removing bold ONLY from the parts that changed. A naive inverse would strip bold from text the user had bolded earlier.",
+  "given": {
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 0,
+      "blocks": [
+        {
+          "id": "p1",
+          "type": "paragraph",
+          "spans": [
+            { "text": "he", "marks": [] },
+            { "text": "llo", "marks": [{ "type": "bold" }] }
+          ]
+        }
+      ]
+    }
+  },
+  "when": {
+    "operations": [
+      {
+        "at": 0,
+        "op": {
+          "type": "AddMark",
+          "range": {
+            "start": { "blockId": "p1", "offset": 0 },
+            "end": { "blockId": "p1", "offset": 5 }
+          },
+          "mark": { "type": "bold" }
+        }
+      }
+    ]
+  },
+  "then": {
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 1,
+      "blocks": [
+        {
+          "id": "p1",
+          "type": "paragraph",
+          "spans": [{ "text": "hello", "marks": [{ "type": "bold" }] }]
+        }
+      ]
+    },
+    "inverse": [
+      {
+        "type": "RemoveMark",
+        "range": {
+          "start": { "blockId": "p1", "offset": 0 },
+          "end": { "blockId": "p1", "offset": 2 }
+        },
+        "markType": "bold"
+      }
+    ]
+  }
+}

@@ -119,6 +119,8 @@ function findPackages() {
  */
 const IMPORT_RE = /(?:from\s*|import\s*\(\s*|require\s*\(\s*)['"]([^'"]+)['"]/g;
 
+const isTestFile = (path) => /\.test\.[cm]?[jt]sx?$/.test(path) || path.includes('/testing/');
+
 function scanImports(file) {
   const source = readFileSync(file, 'utf8');
   const specifiers = new Set();
@@ -173,7 +175,11 @@ for (const pkg of packages) {
       }
     }
 
-    if (pkg.name === '@contribution/core') {
+    // The platform-global ban applies to code core SHIPS. Test files and
+    // generators are excluded from the build (see packages/core/tsconfig.json)
+    // and legitimately use node:fs and friends. Import direction is still
+    // checked above for every file, including tests.
+    if (pkg.name === '@contribution/core' && !isTestFile(where)) {
       const code = stripCommentsAndStrings(readFileSync(file, 'utf8'));
       for (const global of CORE_FORBIDDEN_GLOBALS) {
         const pattern = new RegExp(`(^|[^\\w.$])${global.replace('.', '\\.')}\\b`);

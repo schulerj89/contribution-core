@@ -69,12 +69,22 @@ InsertText   { blockId, offset, text, marks? }
 DeleteText   { blockId, offset, length }
 SplitBlock   { blockId, offset, newBlockId }
 MergeBlock   { blockId, intoBlockId }
-SetBlockType { blockId, blockType }
+SetBlockType { blockId, blockType: 'paragraph' }
+           | { blockId, blockType: 'heading', level }
 AddMark      { range, mark }
 RemoveMark   { range, markType }
-InsertMedia  { afterBlockId | atIndex, blockId, mediaId }
+InsertBlock  { block, atIndex }
 RemoveBlock  { blockId }
 ```
+
+> **Changed during Milestone 2.** The Milestone 1 sketch had `InsertMedia`
+> instead of `InsertBlock`. Writing `apply()` showed that `RemoveBlock` was not
+> invertible — restoring a deleted paragraph needs an operation that carries its
+> content, and nothing in the set could. `InsertBlock` is the general form:
+> attaching media is `InsertBlock` with a `MediaBlock`, and it is the natural
+> partner to `ContributionFormat.createBlock()`, so a new format needs no
+> bespoke insert operation. `SetBlockType` also became a discriminated union, so
+> a heading can never exist without a level. See TRADEOFFS.md §12.
 
 Every operation carries its own new ids (`newBlockId`, `blockId`) rather than
 generating them inside `apply`. **`apply` must be deterministic and pure** — if
@@ -86,8 +96,22 @@ the adapter, before the operation exists.
 
 ```ts
 apply(doc: Document, op: Operation): ApplyResult
-// ApplyResult = { doc: Document, inverse: Operation }
+// ApplyResult = { doc: Document, inverse: Operation[] }
 ```
+
+**`inverse` is a list, not a single operation.** This is the other Milestone 1
+correction, and it is not a detail — a single-operation inverse is simply wrong
+for three real cases:
+
+| Case | Why one operation cannot do it |
+| --- | --- |
+| Deleting `he` + **`llo`** | `InsertText` carries one mark set; restoring mixed content takes one insert per mark run |
+| Bolding a partly-bold selection | Only the sub-ranges that actually changed may be un-bolded, so the inverse is one `RemoveMark` per changed run |
+| Merging a heading into a paragraph | Needs `SplitBlock` **and** `SetBlockType` — split alone brings the heading back as a paragraph |
+
+Each of these has a conformance fixture, because each is a place a native
+client would plausibly implement it wrong and not notice until a user lost
+formatting on undo.
 
 Properties that must hold, enforced by property-based tests:
 

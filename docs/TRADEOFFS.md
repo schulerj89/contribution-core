@@ -195,6 +195,43 @@ and that is worth saying out loud.
 
 ---
 
+## 12. Revising the operation set during Milestone 2
+
+**What changed.** `InsertMedia` became `InsertBlock { block, atIndex }`,
+`ApplyResult.inverse` became a list, and `SetBlockType` became a discriminated
+union carrying `level` for headings.
+
+**Why.** Each was found by writing `apply()` and its invertibility property
+test, not by reasoning about the design:
+
+- `RemoveBlock` had no valid inverse. Restoring a deleted paragraph requires an
+  operation carrying its content, and the original nine had none. The gap was
+  invisible on paper because "InsertMedia inverts to RemoveBlock" reads fine in
+  one direction.
+- A single-operation inverse loses information in three cases (see
+  DOCUMENT-MODEL.md). The property test `apply(inverse(op)) ≡ identity` failed
+  immediately on mixed-mark deletes.
+- An optional `level` on `SetBlockType` pushes a "which level did they mean?"
+  decision into every platform's `apply()` — a guaranteed source of drift.
+
+**Cost.** The Milestone 1 documents were wrong, and anyone who read them has a
+stale mental model. Wire-format changes are expensive once clients exist; this
+one was free only because no client exists yet.
+
+**The general lesson, worth stating.** The operation set is the part of this
+system most expensive to change later and the part hardest to validate by
+inspection. Writing the invertibility property test *before* the docs would have
+caught all three. For the remaining milestones the order is: property test
+first, then implementation, then documentation.
+
+**Residual risk.** `InsertBlock` carries a whole block, so it is the one
+operation whose payload grows with content. A paste of a large block produces a
+large log entry. Acceptable — it is bounded by the block, and the alternative
+(a content-free insert plus a stream of InsertText ops) is worse for both replay
+cost and readability.
+
+---
+
 ## Open questions
 
 - Does bypassing React for the editable surface actually show up in the P99, or

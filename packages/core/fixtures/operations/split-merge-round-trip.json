@@ -1,0 +1,47 @@
+{
+  "name": "split-merge-round-trip",
+  "description": "Splitting a heading yields two blocks of the SAME type — core stays mechanical, and demoting a split heading to a paragraph is left to the input adapter so the operation means one thing on every platform. Merging back restores the original exactly.",
+  "given": {
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 0,
+      "blocks": [
+        {
+          "id": "h1",
+          "type": "heading",
+          "level": 2,
+          "spans": [{ "text": "hello", "marks": [] }]
+        }
+      ]
+    }
+  },
+  "when": {
+    "operations": [
+      {
+        "at": 0,
+        "op": { "type": "SplitBlock", "blockId": "h1", "offset": 2, "newBlockId": "h2" }
+      },
+      {
+        "at": 1000,
+        "op": { "type": "MergeBlock", "blockId": "h2", "intoBlockId": "h1" }
+      }
+    ]
+  },
+  "then": {
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 2,
+      "blocks": [
+        {
+          "id": "h1",
+          "type": "heading",
+          "level": 2,
+          "spans": [{ "text": "hello", "marks": [] }]
+        }
+      ]
+    },
+    "undoEntryCount": 2
+  }
+}

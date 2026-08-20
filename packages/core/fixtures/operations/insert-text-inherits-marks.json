@@ -1,0 +1,43 @@
+{
+  "name": "insert-text-inherits-marks",
+  "description": "Typing at the end of a bold run continues that run. At a span boundary the offset resolves to the preceding span, which is what makes this feel right.",
+  "given": {
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 0,
+      "blocks": [
+        {
+          "id": "p1",
+          "type": "paragraph",
+          "spans": [
+            { "text": "he", "marks": [] },
+            { "text": "llo", "marks": [{ "type": "bold" }] }
+          ]
+        }
+      ]
+    }
+  },
+  "when": {
+    "operations": [
+      { "at": 0, "op": { "type": "InsertText", "blockId": "p1", "offset": 5, "text": "!" } }
+    ]
+  },
+  "then": {
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 1,
+      "blocks": [
+        {
+          "id": "p1",
+          "type": "paragraph",
+          "spans": [
+            { "text": "he", "marks": [] },
+            { "text": "llo!", "marks": [{ "type": "bold" }] }
+          ]
+        }
+      ]
+    }
+  }
+}

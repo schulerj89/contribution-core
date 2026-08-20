@@ -11,15 +11,14 @@
  * versioned API, not as an internal detail.
  */
 
-import type { BlockId, ClientId, MediaId, OpId } from './ids.js';
+import type { BlockId, ClientId, OpId } from './ids.js';
 import type {
-  BlockType,
+  Block,
   ContributionDocument,
   DocumentRange,
   HeadingLevel,
   Mark,
   MarkType,
-  Span,
 } from './document.js';
 
 export type OperationType =
@@ -30,7 +29,7 @@ export type OperationType =
   | 'SetBlockType'
   | 'AddMark'
   | 'RemoveMark'
-  | 'InsertMedia'
+  | 'InsertBlock'
   | 'RemoveBlock';
 
 export interface InsertTextOp {
@@ -38,7 +37,10 @@ export interface InsertTextOp {
   readonly blockId: BlockId;
   readonly offset: number;
   readonly text: string;
-  /** Marks for the inserted run. Omitted means "inherit from insertion point". */
+  /**
+   * Marks for the inserted run. Omitted means "inherit from the insertion
+   * point", which is what typing inside a bold run should do.
+   */
   readonly marks?: readonly Mark[];
 }
 
@@ -68,12 +70,19 @@ export interface MergeBlockOp {
   readonly intoBlockId: BlockId;
 }
 
-export interface SetBlockTypeOp {
-  readonly type: 'SetBlockType';
-  readonly blockId: BlockId;
-  readonly blockType: Extract<BlockType, 'paragraph' | 'heading'>;
-  readonly level?: HeadingLevel;
-}
+/**
+ * Discriminated so a heading can never exist without a level. The alternative
+ * — an optional `level` — pushes a "which level did they mean?" decision into
+ * every platform's apply(), which is exactly how clients drift apart.
+ */
+export type SetBlockTypeOp =
+  | { readonly type: 'SetBlockType'; readonly blockId: BlockId; readonly blockType: 'paragraph' }
+  | {
+      readonly type: 'SetBlockType';
+      readonly blockId: BlockId;
+      readonly blockType: 'heading';
+      readonly level: HeadingLevel;
+    };
 
 export interface AddMarkOp {
   readonly type: 'AddMark';
@@ -87,15 +96,25 @@ export interface RemoveMarkOp {
   readonly markType: MarkType;
 }
 
-export interface InsertMediaOp {
-  readonly type: 'InsertMedia';
-  /** Caller-supplied id for the new block. */
-  readonly blockId: BlockId;
-  readonly mediaId: MediaId;
-  /** Insert position by index, so the op is replayable without DOM context. */
+/**
+ * Insert a fully-formed block at an index.
+ *
+ * This replaces the narrower `InsertMedia` from the Milestone 1 sketch. Two
+ * reasons, both found by writing apply():
+ *
+ *   1. `RemoveBlock` must be invertible, and restoring a deleted paragraph
+ *      requires an operation that carries its content. Nothing in the original
+ *      set could do that, so RemoveBlock was silently not invertible.
+ *   2. It is the natural partner to `ContributionFormat.createBlock()` — a new
+ *      format inserts its block through the same op as every other format,
+ *      rather than each format needing a bespoke insert operation.
+ *
+ * Attaching media is `InsertBlock` with a MediaBlock. See docs/TRADEOFFS.md §12.
+ */
+export interface InsertBlockOp {
+  readonly type: 'InsertBlock';
+  readonly block: Block;
   readonly atIndex: number;
-  readonly alt?: string;
-  readonly caption?: string;
 }
 
 export interface RemoveBlockOp {
@@ -111,19 +130,29 @@ export type Operation =
   | SetBlockTypeOp
   | AddMarkOp
   | RemoveMarkOp
-  | InsertMediaOp
+  | InsertBlockOp
   | RemoveBlockOp;
 
 /**
  * Result of applying an operation.
  *
- * The inverse is produced by `apply` rather than derived later, because
- * inverting correctly requires the pre-state — deleting text needs to know
- * which text (and which marks) were removed in order to restore them.
+ * `inverse` is a LIST, applied front to back to undo. A single operation is not
+ * always invertible by a single operation, which the Milestone 1 sketch got
+ * wrong. Three real cases:
+ *
+ *   - Deleting text that spans several mark runs ("**bo**ld") cannot be
+ *     restored by one InsertText, which carries one mark set.
+ *   - AddMark over a range that was partly marked already inverts to several
+ *     RemoveMark ops on the sub-ranges that actually changed.
+ *   - Merging a paragraph into a heading inverts to SplitBlock *and* a
+ *     SetBlockType to restore the absorbed block's original type.
+ *
+ * Inverses are computed by `apply` rather than derived later because inverting
+ * correctly requires the pre-state.
  */
 export interface ApplyResult {
   readonly doc: ContributionDocument;
-  readonly inverse: Operation;
+  readonly inverse: readonly Operation[];
 }
 
 /**
@@ -143,9 +172,3 @@ export interface LoggedOperation {
   /** Epoch millis. Injected by the caller — core owns no clock. */
   readonly createdAt: number;
 }
-
-/**
- * Restored spans captured for inversion of destructive operations.
- * Carried inside inverse ops so undo restores marks, not just characters.
- */
-export type RestoredContent = readonly Span[];
