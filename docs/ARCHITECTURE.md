@@ -1,10 +1,14 @@
 # Contribution Core — Architecture Plan
 
-> Status: **Milestone 1 (plan + structure).** Everything described in the future
-> tense is not built yet. Nothing in this document reports a measured number.
-> Measured numbers live only in `bench/results/*.json`, produced by the harness
-> in `packages/perf`, and are reproduced in `docs/PERFORMANCE.md` **only after
-> they have actually been run.**
+> Status: **Milestone 3 of 13.** Built: the pure core (§4), the browser editor
+> and hot path (§2), and the boundary enforcement (§1). Not built: persistence,
+> sync, media, community, and — importantly — the measurement (§10).
+>
+> Everything described in the future tense is not built yet. **No latency has
+> been measured.** The targets in §10 are goals. The only measured number in this
+> repo is the `apply()` microbenchmark in HOT-PATH.md; benchmark results will
+> live in `bench/results/*.json` and be reproduced in `docs/PERFORMANCE.md`
+> **only after they have actually been run.**
 
 ---
 
@@ -457,7 +461,7 @@ documents, burst input, CPU contention, and the network state matrix
 | --- | --- | --- |
 | 1 | **Architecture docs + repo structure** | Workspace builds, typechecks, boundary check passes, contracts written |
 | 2 | Pure TS core | Ops + undo/redo + property tests green, zero deps verified |
-| 3 | Minimal browser editor | Type into contenteditable, DOM patch only touches changed blocks |
+| 3 | **Minimal browser editor** | Done. Typing works in a real browser; patch provably touches only changed blocks |
 | 4 | Input→paint instrumentation | Both measurement methods live, JSON export |
 | 5 | React shell + subscriptions | Render accounting proves toolbar doesn't re-render on typing |
 | 6 | Perf HUD + benchmark harness | `pnpm bench` produces comparable JSON |
@@ -469,7 +473,7 @@ documents, burst input, CPU contention, and the network state matrix
 | 12 | Failure Lab | All failure scenarios toggleable and repeatable |
 | 13 | Docs + demo polish | 90-second demo runs end to end |
 
-Milestone 1 is what this commit delivers.
+Milestones 1-3 are complete. Milestone 4 is next.
 
 ---
 

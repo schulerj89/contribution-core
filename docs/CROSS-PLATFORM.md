@@ -36,6 +36,8 @@ fixture suite**, a set of JSON files any language can execute.
 | **Media FSM** | 9 states in MEDIA-PIPELINE.md | "Resume" means different things |
 | **Chunk protocol** | 256KB chunks, index+hash manifest, manifest query | An upload started on iOS cannot resume on Web |
 | **Intent derivation** | Fields, truncation length, term extraction | Different recommendations for the same draft |
+| **`InputIntent` → operations** | The operation list each intent produces for a given (doc, selection) | Enter splits differently, backspace merges differently |
+| **Grapheme boundaries** | Backspace/delete move by grapheme, not code unit | One platform splits emoji in half |
 
 ## What is deliberately platform-native
 

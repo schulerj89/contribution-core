@@ -7,6 +7,6 @@
     "types": []
   },
   "include": ["src/**/*"],
-  "exclude": ["dist", "**/*.test.ts"],
+  "exclude": ["dist", "**/*.test.ts", "src/testing/**"],
   "references": [{ "path": "../core" }]
 }

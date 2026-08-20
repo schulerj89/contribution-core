@@ -4,14 +4,21 @@ An architecture prototype for a contribution composer — the journey from
 *"I have something to share"* to *published*, including the parts that are not
 an editor.
 
-> **Milestone 2 of 13.** The architecture plan, the workspace structure, and the
-> pure TypeScript core are in place: the document model, the nine operations
-> with their inverses, undo/redo with coalescing, and serialization — covered by
-> 129 tests including property-based invariants and 15 cross-platform
-> conformance fixtures. The editor, persistence, sync, media, and measurement
-> layers land in
-> the milestones that follow. **No performance numbers have been measured yet** —
-> every figure in the docs is a target, and targets are labelled as such.
+> **Milestone 3 of 13.** There is a working editor: type, format, split blocks,
+> undo, redo. Underneath it are the pure TypeScript core (document model, nine
+> operations with inverses, coalescing undo, serialization) and a DOM layer that
+> patches only the blocks that changed. Covered by 178 unit and property tests,
+> 15 cross-platform conformance fixtures, and 8 real-browser end-to-end tests.
+>
+> Persistence, sync, media, community, and measurement land in the milestones
+> that follow. **No latency has been measured yet** — instrumentation is
+> Milestone 4, and every performance figure in the docs is a target, labelled as
+> such. The one measurement that does exist is a microbenchmark of `apply()` in
+> [HOT-PATH.md](docs/HOT-PATH.md), and it is not flattering.
+
+```bash
+pnpm install && pnpm dev     # http://localhost:5173 — type in the composer
+```
 
 ## The thesis
 

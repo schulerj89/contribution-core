@@ -90,15 +90,20 @@ uninterrupted typing — and it is a deliberate choice, not an oversight.
 
 ### How the ban is enforced
 
-Intention is not enforcement. Milestone 4 adds `hot-path.guard.test.ts`:
+Intention is not enforcement. `packages/dom/src/editor.test.ts` ("hot-path
+guard") does this:
 
-1. Install spies on `fetch`, `indexedDB.open`, `JSON.stringify`, and the React
-   commit hook.
-2. Dispatch a realistic `beforeinput`.
-3. Assert **zero** calls before the post-paint scheduler runs.
+1. Install spies on `fetch`, `indexedDB.open`, and `JSON.stringify`.
+2. Dispatch a real `beforeinput` at a real caret position.
+3. Assert the character is on screen **and** that none of those were called to
+   put it there.
+4. Separately assert that subscriber notification and the `onOperations` hook —
+   the seam persistence and sync attach to — have *not* fired until the
+   post-paint scheduler is flushed.
 
-If someone adds an innocuous `await save()` to the input handler, this test goes
-red. That is the difference between a documented rule and an enforced one.
+Verified by breaking it on purpose: adding a `fetch("/autosave")` to the input
+task, exactly as someone "just adding autosave" would, turns the guard red. That
+is the difference between a documented rule and an enforced one.
 
 ## Why not React for this loop
 

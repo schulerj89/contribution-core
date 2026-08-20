@@ -1,0 +1,278 @@
+// @vitest-environment jsdom
+/**
+ * End-to-end editor behaviour, plus the hot-path guard.
+ *
+ * The guard test is the most important one in the repo: everything else
+ * verifies that the code works, that one verifies the ARCHITECTURE still holds.
+ * Without it, "we keep networking and persistence off the typing path" decays
+ * into a comment within a quarter.
+ */
+
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
+
+import { blockText, createDocument, createParagraph, documentText } from '@contribution/core';
+import type { Operation } from '@contribution/core';
+import { ContributionEditor } from './editor.js';
+import type { EditorHooks } from './editor.js';
+import type { PatchStats } from './patch.js';
+import type { PostPaintScheduler } from './scheduler.js';
+import { bid, did } from './testing/support.js';
+
+/** A scheduler whose flush point the test controls, so "before paint" and
+ *  "after paint" are precisely separable. */
+function manualScheduler(): PostPaintScheduler & { flush(): void; pending(): number } {
+  let tasks: (() => void)[] = [];
+  return {
+    schedule: (task) => tasks.push(task),
+    flushSync: () => {
+      const pending = tasks;
+      tasks = [];
+      pending.forEach((task) => task());
+    },
+    dispose: () => (tasks = []),
+    flush() {
+      this.flushSync();
+    },
+    pending: () => tasks.length,
+  };
+}
+
+let host: HTMLElement;
+let scheduler: ReturnType<typeof manualScheduler>;
+let editor: ContributionEditor;
+let counter = 0;
+
+/**
+ * Replaces the current editor entirely — fresh host, fresh scheduler.
+ *
+ * Two editors on one host both listen for `beforeinput` and both handle the
+ * same event, which is a confusing way to fail.
+ */
+function makeEditor(blocks: Parameters<typeof createDocument>[1], hooks?: EditorHooks) {
+  editor?.dispose();
+  document.body.innerHTML = '';
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  scheduler = manualScheduler();
+  editor = new ContributionEditor({
+    host,
+    initialDocument: createDocument(did('d'), blocks),
+    ids: { newBlockId: () => bid(`n${(counter += 1)}`) },
+    scheduler,
+    now: () => 0,
+    ...(hooks ? { hooks } : {}),
+  });
+  return editor;
+}
+
+function setup(text = 'hello') {
+  makeEditor([createParagraph(bid('p1'), text)]);
+}
+
+function caretAt(blockId: string, offset: number): void {
+  const element = host.querySelector(`[data-block-id="${blockId}"]`) as HTMLElement;
+  const node = element.firstChild ?? element;
+  const selection = document.getSelection()!;
+  selection.removeAllRanges();
+  const range = document.createRange();
+  range.setStart(node, offset);
+  range.collapse(true);
+  selection.addRange(range);
+}
+
+function typeCharacter(char: string): boolean {
+  return host.dispatchEvent(
+    new InputEvent('beforeinput', {
+      inputType: 'insertText',
+      data: char,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+}
+
+beforeEach(() => setup());
+afterEach(() => editor.dispose());
+
+describe('typing', () => {
+  it('applies the operation and updates the DOM synchronously', () => {
+    caretAt('p1', 5);
+    typeCharacter('!');
+    expect(documentText(editor.getDocument())).toBe('hello!');
+    expect(host.textContent).toBe('hello!');
+  });
+
+  it('prevents default so the browser does not also mutate the DOM', () => {
+    caretAt('p1', 5);
+    // dispatchEvent returns false when preventDefault was called.
+    expect(typeCharacter('!')).toBe(false);
+  });
+
+  it('leaves the caret after the inserted character', () => {
+    caretAt('p1', 2);
+    typeCharacter('X');
+    const selection = document.getSelection()!;
+    expect((selection.anchorNode as Text).data).toBe('heXllo');
+    expect(selection.anchorOffset).toBe(3);
+  });
+
+  it('does not preventDefault for input it cannot handle', () => {
+    caretAt('p1', 0);
+    const handled = host.dispatchEvent(
+      new InputEvent('beforeinput', {
+        inputType: 'deleteWordBackward',
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    // Not prevented: the browser keeps it and we resync, rather than silently
+    // swallowing the user's input.
+    expect(handled).toBe(true);
+  });
+
+  it('splits a block on Enter', () => {
+    caretAt('p1', 2);
+    host.dispatchEvent(
+      new InputEvent('beforeinput', { inputType: 'insertParagraph', bubbles: true, cancelable: true }),
+    );
+    expect(editor.getDocument().blocks).toHaveLength(2);
+    expect(host.children).toHaveLength(2);
+    expect(blockText(editor.getDocument().blocks[1]!)).toBe('llo');
+  });
+
+  it('merges blocks on backspace at offset 0', () => {
+    caretAt('p1', 2);
+    host.dispatchEvent(
+      new InputEvent('beforeinput', { inputType: 'insertParagraph', bubbles: true, cancelable: true }),
+    );
+    const secondId = editor.getDocument().blocks[1]!.id;
+    caretAt(secondId, 0);
+    host.dispatchEvent(
+      new InputEvent('beforeinput', {
+        inputType: 'deleteContentBackward',
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect(editor.getDocument().blocks).toHaveLength(1);
+    expect(documentText(editor.getDocument())).toBe('hello');
+  });
+});
+
+describe('keyboard commands', () => {
+  it('undoes and redoes through the operation log, not the browser history', () => {
+    caretAt('p1', 5);
+    typeCharacter('!');
+    expect(documentText(editor.getDocument())).toBe('hello!');
+
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+    expect(documentText(editor.getDocument())).toBe('hello');
+    expect(host.textContent).toBe('hello');
+
+    host.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }),
+    );
+    expect(documentText(editor.getDocument())).toBe('hello!');
+  });
+
+  it('toggles bold on the selection', () => {
+    const text = host.querySelector('[data-block-id="p1"]')!.firstChild as Text;
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    const range = document.createRange();
+    range.setStart(text, 0);
+    range.setEnd(text, 5);
+    selection.addRange(range);
+
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', ctrlKey: true, bubbles: true, cancelable: true }));
+    expect(host.innerHTML).toContain('<strong>hello</strong>');
+  });
+});
+
+describe('hot-path guard', () => {
+  it('performs NO network, storage, or serialization work before paint', () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const idbSpy = vi.fn();
+    vi.stubGlobal('indexedDB', { open: idbSpy });
+    const stringifySpy = vi.spyOn(JSON, 'stringify');
+
+    caretAt('p1', 5);
+    typeCharacter('!');
+
+    // The character is on screen…
+    expect(host.textContent).toBe('hello!');
+    // …and none of this happened to put it there.
+    expect(fetchSpy, 'fetch was called in the input task').not.toHaveBeenCalled();
+    expect(idbSpy, 'IndexedDB was opened in the input task').not.toHaveBeenCalled();
+    expect(stringifySpy, 'the document was serialized in the input task').not.toHaveBeenCalled();
+
+    stringifySpy.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  it('defers subscriber notification until after paint', () => {
+    const notified = vi.fn();
+    editor.subscribe(notified);
+
+    caretAt('p1', 5);
+    typeCharacter('!');
+
+    expect(notified, 'subscribers were notified inside the input task').not.toHaveBeenCalled();
+    expect(scheduler.pending()).toBeGreaterThan(0);
+
+    scheduler.flush();
+    expect(notified).toHaveBeenCalledTimes(1);
+  });
+
+  it('defers the operation hook — the seam persistence and sync attach to', () => {
+    const seen: Operation[] = [];
+    makeEditor([createParagraph(bid('p1'), 'hello')], {
+      onOperations: (ops) => seen.push(...ops),
+    });
+
+    caretAt('p1', 5);
+    typeCharacter('!');
+    expect(seen, 'the operation hook ran inside the input task').toHaveLength(0);
+
+    scheduler.flush();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.type).toBe('InsertText');
+  });
+
+  it('reports that typing one character touched exactly one block', () => {
+    let stats: PatchStats | null = null;
+    makeEditor(
+      [
+        createParagraph(bid('p1'), 'one'),
+        createParagraph(bid('p2'), 'two'),
+        createParagraph(bid('p3'), 'three'),
+      ],
+      { onInputEnd: (_, patchStats) => (stats = patchStats) },
+    );
+
+    caretAt('p2', 3);
+    typeCharacter('!');
+
+    expect(stats).not.toBeNull();
+    const observed = stats as unknown as PatchStats;
+    expect(observed.blocksSkipped).toBe(2);
+    expect(observed.blocksTextUpdated + observed.blocksRebuilt).toBe(1);
+  });
+});
+
+describe('snapshot', () => {
+  it('exposes undo availability for the toolbar', () => {
+    expect(editor.getSnapshot().canUndo).toBe(false);
+    caretAt('p1', 5);
+    typeCharacter('!');
+    expect(editor.getSnapshot().canUndo).toBe(true);
+    expect(editor.getSnapshot().canRedo).toBe(false);
+  });
+
+  it('reports the marks that typing would inherit', () => {
+    caretAt('p1', 5);
+    typeCharacter('!');
+    expect(editor.getSnapshot().selectionMarks).toEqual([]);
+  });
+});

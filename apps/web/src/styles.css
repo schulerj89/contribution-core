@@ -120,3 +120,87 @@ code {
 .milestone--planned .milestone__title {
   color: var(--muted);
 }
+
+/* Composer ---------------------------------------------------------------- */
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.toolbar button {
+  min-width: 34px;
+  padding: 5px 9px;
+  background: #0b0d12;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.toolbar button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.toolbar button[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #08121f;
+}
+
+.toolbar button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.toolbar__spacer {
+  flex: 1;
+}
+
+.toolbar__renders {
+  font-size: 12px;
+  color: var(--muted);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+.composer {
+  min-height: 160px;
+  padding: 14px 16px;
+  background: #0b0d12;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  outline: none;
+  line-height: 1.6;
+}
+
+.composer:focus-within {
+  border-color: var(--accent);
+}
+
+.composer > * {
+  margin: 0 0 0.6em;
+}
+
+.composer > *:last-child {
+  margin-bottom: 0;
+}
+
+.composer h1 { font-size: 22px; }
+.composer h2 { font-size: 19px; }
+.composer h3 { font-size: 16px; }
+
+.composer a {
+  color: var(--accent);
+}
+
+.composer figure img {
+  max-width: 100%;
+  border-radius: 6px;
+}
+
+.composer__stats {
+  margin-top: 10px;
+}

@@ -1,4 +1,5 @@
 import { SCHEMA_VERSION } from '@contribution/core';
+import { Composer } from './Composer.js';
 import { MILESTONES } from './milestones.js';
 
 /**
@@ -22,6 +23,11 @@ export function App() {
           Architecture prototype — document schema v{SCHEMA_VERSION}
         </p>
       </header>
+
+      <section className="panel">
+        <h2>Composer</h2>
+        <Composer />
+      </section>
 
       <section className="panel">
         <h2>Status</h2>

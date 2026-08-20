@@ -10,8 +10,8 @@ export interface Milestone {
 export const MILESTONES: readonly Milestone[] = [
   { id: 1, title: 'Architecture docs + repo structure', status: 'done' },
   { id: 2, title: 'Pure TypeScript contribution core', status: 'done' },
-  { id: 3, title: 'Minimal browser editor', status: 'next' },
-  { id: 4, title: 'Input→paint instrumentation', status: 'planned' },
+  { id: 3, title: 'Minimal browser editor', status: 'done' },
+  { id: 4, title: 'Input→paint instrumentation', status: 'next' },
   { id: 5, title: 'React shell + subscriptions', status: 'planned' },
   { id: 6, title: 'Performance HUD + benchmark harness', status: 'planned' },
   { id: 7, title: 'Large-document stress testing', status: 'planned' },

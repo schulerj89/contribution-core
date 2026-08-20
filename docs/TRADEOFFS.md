@@ -270,6 +270,75 @@ might prefer to accept and repair at a version boundary.
 
 ---
 
+## 15. `InputIntent` as the input contract
+
+**Decision.** The Milestone 1 sketch had
+`InputAdapter.toOperation(event: InputEvent, …): Operation | null`. Milestone 3
+split it into a thin DOM shim (`intentFromInputEvent`) plus a pure function
+(`toOperations(doc, selection, intent, ids): Operation[] | null`).
+
+**Why.** Both halves of the original were wrong, and both for the same reason as
+the earlier op-set correction — assuming a 1:1 mapping:
+
+- Taking an `InputEvent` welded the decision logic to the browser, so it could
+  not be tested without a DOM and could not be a cross-platform contract. As a
+  pure function it is testable with no browser at all, and `InputIntent` becomes
+  the thing a Swift `UITextInput` adapter and an Android `InputConnection`
+  adapter both produce.
+- One intent routinely produces several operations. Typing a character over a
+  selection spanning three blocks is: delete, delete, two block removals, a
+  merge, and an insert.
+
+**Cost.** An extra indirection for what looks like a simple mapping, and one
+more type in the cross-platform contract to keep aligned.
+
+**Residual risk.** `deleteWordBackward` and friends report only a direction; the
+actual range is in `getTargetRanges()`. We decline them and let the browser
+handle it rather than guessing at a grapheme, which means word-delete currently
+falls outside our operation log. That is a real gap, not a resolved one.
+
+---
+
+## 16. Rebuilding block children instead of a fine-grained inner diff
+
+**Decision.** The patcher works at block granularity. A changed block either
+takes an in-place text update (when its span structure is unchanged) or has its
+children rebuilt wholesale. There is no diffing *within* a block.
+
+**Why.** The optimization that matters is skipping untouched blocks, which
+structural sharing makes a single `===` check. Within a block, `O(spans)` is
+what the cost model already budgets, and a fine-grained inner diff is a large
+amount of subtle code for a case that is a handful of elements wide.
+
+**Cost.** Applying a mark to a paragraph rebuilds that paragraph's DOM. For a
+very large single block, this is more work than necessary.
+
+**What makes it safe.** The in-place text path is an optimization that could
+silently diverge from the full renderer, so the property test (`P1`) checks
+every patch against a full render as an oracle. Verified it bites: loosening the
+`sameShape` guard turns P1 red immediately.
+
+---
+
+## 17. No renderer registry yet
+
+The Milestone 1 `dom` contract included `BlockRenderer` and `RendererRegistry`,
+which are the seam that makes "adding a `poll` format touches two files" true.
+Milestone 3 hardcodes paragraph/heading/media rendering instead.
+
+**Why.** A registry with exactly one implementer and no second format to prove
+it against is speculative structure — it would be designed against an imagined
+requirement rather than a real one.
+
+**When it returns.** Milestone 10, when `poll` is actually added. That is also
+when the extensibility claim gets tested rather than asserted: the diff should
+touch a format module and a renderer, and nothing else.
+
+**Honest status:** until then, the format-plugin story is a design, not a
+demonstrated property.
+
+---
+
 ## Open questions
 
 - Does bypassing React for the editable surface actually show up in the P99, or

@@ -13,5 +13,9 @@
   },
   "dependencies": {
     "@contribution/core": "workspace:*"
+  },
+  "devDependencies": {
+    "fast-check": "^3.23.2",
+    "jsdom": "^25.0.1"
   }
 }

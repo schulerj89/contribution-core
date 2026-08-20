@@ -1,0 +1,368 @@
+/**
+ * The editor controller — where the hot path actually lives.
+ *
+ * The synchronous input task is, in order and with nothing else in it:
+ *
+ *   preventDefault → intent → operations → apply → patch → restore selection
+ *
+ * Persistence, sync, recommendations, React, and metrics all run in the
+ * post-paint scheduler. See docs/HOT-PATH.md; the ban list there is enforced by
+ * a guard test, not by good intentions.
+ */
+
+import type {
+  ContributionDocument,
+  Mark,
+  Operation,
+  Selection,
+} from '@contribution/core';
+import {
+  apply,
+  commitPending,
+  emptyHistory,
+  marksAtOffset,
+  redo as redoHistory,
+  recordOperation,
+  undo as undoHistory,
+  blockLength,
+  isTextBlock,
+} from '@contribution/core';
+import type { HistoryState } from '@contribution/core';
+import { mount, patch } from './patch.js';
+import type { PatchStats } from './patch.js';
+import { clampPosition, readSelection, writeSelection } from './position-map.js';
+import { intentFromInputEvent, intentFromKeyboardEvent } from './input-events.js';
+import { toOperations } from './input-intent.js';
+import type { IdSource, InputIntent } from './input-intent.js';
+import { createPostPaintScheduler } from './scheduler.js';
+import type { PostPaintScheduler } from './scheduler.js';
+
+export interface EditorSnapshot {
+  readonly doc: ContributionDocument;
+  readonly selection: Selection | null;
+  readonly selectionMarks: readonly Mark[];
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
+}
+
+export interface EditorHooks {
+  /**
+   * Called AFTER paint with the operations just applied. This is the seam
+   * persistence, sync, and recommendations attach to — none of which the
+   * editor imports.
+   */
+  onOperations?(ops: readonly Operation[], doc: ContributionDocument): void;
+  /** Called synchronously at the very start and end of the input task, for the
+   *  latency probe. Must be allocation-free; the editor does not guard it. */
+  onInputStart?(timestamp: number): void;
+  onInputEnd?(timestamp: number, stats: PatchStats): void;
+}
+
+export interface EditorOptions {
+  readonly host: HTMLElement;
+  readonly initialDocument: ContributionDocument;
+  readonly ids: IdSource;
+  readonly hooks?: EditorHooks;
+  readonly scheduler?: PostPaintScheduler;
+  /** Injected so tests need no clock and history coalescing stays deterministic. */
+  readonly now?: () => number;
+}
+
+export class ContributionEditor {
+  private readonly host: HTMLElement;
+  private readonly ids: IdSource;
+  private readonly hooks: EditorHooks;
+  private readonly scheduler: PostPaintScheduler;
+  private readonly now: () => number;
+  private readonly listeners = new Set<() => void>();
+
+  private doc: ContributionDocument;
+  private history: HistoryState = emptyHistory;
+  private selection: Selection | null = null;
+  private snapshot: EditorSnapshot;
+  private composing = false;
+  private disposed = false;
+
+  constructor(options: EditorOptions) {
+    this.host = options.host;
+    this.ids = options.ids;
+    this.hooks = options.hooks ?? {};
+    this.scheduler = options.scheduler ?? createPostPaintScheduler(options.host.ownerDocument.defaultView ?? undefined);
+    this.now = options.now ?? (() => performance.now());
+    this.doc = options.initialDocument;
+
+    this.host.setAttribute('contenteditable', 'true');
+    this.host.setAttribute('role', 'textbox');
+    this.host.setAttribute('aria-multiline', 'true');
+    mount(this.host, this.doc);
+
+    this.snapshot = this.buildSnapshot();
+
+    // Non-passive: we call preventDefault on essentially every input.
+    this.host.addEventListener('beforeinput', this.handleBeforeInput, { passive: false });
+    this.host.addEventListener('keydown', this.handleKeyDown);
+    this.host.addEventListener('compositionstart', this.handleCompositionStart);
+    this.host.addEventListener('compositionend', this.handleCompositionEnd);
+    this.host.ownerDocument.addEventListener('selectionchange', this.handleSelectionChange);
+  }
+
+  // -------------------------------------------------------------------------
+  // Public surface
+  // -------------------------------------------------------------------------
+
+  getSnapshot = (): EditorSnapshot => this.snapshot;
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  getDocument(): ContributionDocument {
+    return this.doc;
+  }
+
+  /** Applies operations as if the user had performed them. Used by the toolbar
+   *  and by tests, so both exercise the same path as typing. */
+  perform(intent: InputIntent): boolean {
+    // Read the live selection rather than trusting the cached one. The cache is
+    // only refreshed by `selectionchange`, which does not fire for programmatic
+    // selection changes in every environment — and a command applied to a stale
+    // range silently formats the wrong text.
+    const selection = this.readSelectionNow() ?? this.selection ?? this.defaultSelection();
+    if (!selection) return false;
+    const ops = toOperations(this.doc, selection, intent, this.ids);
+    if (!ops) return false;
+    this.runOperations(ops);
+    return true;
+  }
+
+  undo(): boolean {
+    const result = undoHistory(this.doc, this.history);
+    if (!result) return false;
+    this.commit(result.doc, result.history, result.applied);
+    return true;
+  }
+
+  redo(): boolean {
+    const result = redoHistory(this.doc, this.history);
+    if (!result) return false;
+    this.commit(result.doc, result.history, result.applied);
+    return true;
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.host.removeEventListener('beforeinput', this.handleBeforeInput);
+    this.host.removeEventListener('keydown', this.handleKeyDown);
+    this.host.removeEventListener('compositionstart', this.handleCompositionStart);
+    this.host.removeEventListener('compositionend', this.handleCompositionEnd);
+    this.host.ownerDocument.removeEventListener('selectionchange', this.handleSelectionChange);
+    this.scheduler.dispose();
+    this.listeners.clear();
+  }
+
+  // -------------------------------------------------------------------------
+  // The hot path
+  // -------------------------------------------------------------------------
+
+  private handleBeforeInput = (event: Event): void => {
+    if (this.composing) return; // the browser owns the DOM mid-composition
+    const inputEvent = event as InputEvent;
+    const intent = intentFromInputEvent(inputEvent);
+    if (!intent) return; // unhandled: let the browser have it, then resync
+
+    const selection = this.readSelectionNow() ?? this.defaultSelection();
+    if (!selection) return;
+
+    const ops = toOperations(this.doc, selection, intent, this.ids);
+    if (!ops) return;
+
+    // Only now do we take ownership. Preventing default before we know we can
+    // handle the input is how an editor silently swallows characters.
+    event.preventDefault();
+    this.runOperations(ops);
+  };
+
+  private runOperations(ops: readonly Operation[]): void {
+    const started = this.now();
+    this.hooks.onInputStart?.(started);
+
+    const previous = this.doc;
+    let next = previous;
+    let history = this.history;
+
+    for (const op of ops) {
+      const result = apply(next, op);
+      history = recordOperation(history, op, result.inverse, started);
+      next = result.doc;
+    }
+
+    const stats = this.commit(next, history, ops, previous);
+    this.hooks.onInputEnd?.(this.now(), stats);
+  }
+
+  private commit(
+    next: ContributionDocument,
+    history: HistoryState,
+    applied: readonly Operation[],
+    previous: ContributionDocument = this.doc,
+  ): PatchStats {
+    this.doc = next;
+    this.history = history;
+
+    const stats = patch(this.host, previous, next);
+
+    // Same task as the mutation: a caret that lands a frame late reads as lag
+    // even when the glyph did not.
+    const caret = this.caretAfter(applied, next);
+    if (caret) {
+      this.selection = caret;
+      writeSelection(this.host, caret.anchor, caret.focus);
+    }
+
+    this.snapshot = this.buildSnapshot();
+
+    // Everything below this line is deferred. Nothing here may touch the DOM.
+    this.scheduler.schedule(() => {
+      this.hooks.onOperations?.(applied, next);
+      this.notify();
+    });
+
+    return stats;
+  }
+
+  /**
+   * Where the caret should land after an operation sequence.
+   *
+   * Derived from the operations rather than read back from the DOM: reading
+   * would force a layout flush inside the input task, which is exactly the kind
+   * of hidden cost the hot path exists to avoid.
+   */
+  private caretAfter(
+    ops: readonly Operation[],
+    doc: ContributionDocument,
+  ): Selection | null {
+    for (let i = ops.length - 1; i >= 0; i -= 1) {
+      const op = ops[i] as Operation;
+      switch (op.type) {
+        case 'InsertText':
+          return collapsedAt(op.blockId, op.offset + op.text.length);
+        case 'DeleteText':
+          return collapsedAt(op.blockId, op.offset);
+        case 'SplitBlock':
+          return collapsedAt(op.newBlockId, 0);
+        case 'MergeBlock': {
+          const target = doc.blocks.find((block) => block.id === op.intoBlockId);
+          // The join point is where the absorbed text now begins; without the
+          // pre-merge length we would land at the end instead.
+          return target && isTextBlock(target)
+            ? collapsedAt(op.intoBlockId, blockLength(target))
+            : null;
+        }
+        default:
+          continue;
+      }
+    }
+    // Mark-only changes leave the selection where it was, but the document
+    // underneath may have shifted.
+    if (!this.selection) return null;
+    const anchor = clampPosition(doc, this.selection.anchor);
+    const focus = clampPosition(doc, this.selection.focus);
+    return anchor && focus ? { anchor, focus } : null;
+  }
+
+  // -------------------------------------------------------------------------
+  // Events outside the hot path
+  // -------------------------------------------------------------------------
+
+  private handleKeyDown = (event: Event): void => {
+    const keyboardEvent = event as KeyboardEvent;
+    const command = intentFromKeyboardEvent(keyboardEvent);
+    if (!command) return;
+    event.preventDefault();
+    if (command === 'undo') this.undo();
+    else if (command === 'redo') this.redo();
+    else this.perform(command);
+  };
+
+  private handleSelectionChange = (): void => {
+    if (this.composing) return;
+    const selection = this.readSelectionNow();
+    if (!selection) return;
+
+    // A selection move closes the pending undo entry, so undo steps follow the
+    // user's editing rhythm rather than merging edits made minutes apart in
+    // different places.
+    const movedBlock = this.selection?.focus.blockId !== selection.focus.blockId;
+    this.selection = selection;
+    if (movedBlock) this.history = commitPending(this.history);
+
+    this.snapshot = this.buildSnapshot();
+    this.scheduler.schedule(() => this.notify());
+  };
+
+  private handleCompositionStart = (): void => {
+    // Hand the DOM back to the browser: IME needs to mutate it mid-word.
+    // We lose per-keystroke operation granularity until compositionend, which
+    // is the accepted cost in docs/TRADEOFFS.md §2.
+    this.composing = true;
+  };
+
+  private handleCompositionEnd = (event: Event): void => {
+    this.composing = false;
+    const data = (event as CompositionEvent).data;
+
+    // The browser has already written the composed text into the DOM. Reset the
+    // DOM from our model, then apply the composition as one operation, so the
+    // model stays the single source of truth.
+    const selection = this.readSelectionNow();
+    mount(this.host, this.doc);
+    if (selection) writeSelection(this.host, selection.anchor, selection.focus);
+
+    if (data && selection) {
+      const ops = toOperations(this.doc, selection, { kind: 'insertText', text: data }, this.ids);
+      if (ops) this.runOperations(ops);
+    }
+  };
+
+  // -------------------------------------------------------------------------
+
+  private readSelectionNow(): Selection | null {
+    const read = readSelection(this.host);
+    return read ? { anchor: read.anchor, focus: read.focus } : null;
+  }
+
+  private defaultSelection(): Selection | null {
+    const first = this.doc.blocks[0];
+    if (!first) return null;
+    return collapsedAt(first.id, 0);
+  }
+
+  private buildSnapshot(): EditorSnapshot {
+    const selection = this.selection;
+    const block = selection
+      ? this.doc.blocks.find((candidate) => candidate.id === selection.focus.blockId)
+      : undefined;
+
+    return {
+      doc: this.doc,
+      selection,
+      selectionMarks:
+        block && isTextBlock(block) && selection
+          ? marksAtOffset(block.spans, Math.min(selection.focus.offset, blockLength(block)))
+          : [],
+      canUndo: this.history.pending !== null || this.history.undoStack.length > 0,
+      canRedo: this.history.redoStack.length > 0,
+    };
+  }
+
+  private notify(): void {
+    for (const listener of this.listeners) listener();
+  }
+}
+
+function collapsedAt(blockId: Selection['anchor']['blockId'], offset: number): Selection {
+  const position = { blockId, offset };
+  return { anchor: position, focus: position };
+}
