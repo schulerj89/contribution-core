@@ -36,22 +36,22 @@ drifted from the spec — the failing test names which.
 
 ## 4. Hot-path guard tests — the architecture's load-bearing test
 
-The ban list in [HOT-PATH.md](./HOT-PATH.md), mechanically enforced:
+**Built** — `packages/dom/src/editor.test.ts`, `describe('hot-path guard')`.
 
-```ts
-// spy: fetch, indexedDB.open, JSON.stringify, React commit hook
-dispatchBeforeInput(editor, 'a')
-// assert: zero calls to any of them before the post-paint scheduler runs
-expect(fetchSpy).not.toHaveBeenCalled()
-expect(idbSpy).not.toHaveBeenCalled()
-expect(reactCommits).toBe(commitsBefore)
-```
+The ban list in [HOT-PATH.md](./HOT-PATH.md), mechanically enforced. It spies on
+`fetch`, `indexedDB.open`, and `JSON.stringify`, dispatches a real `beforeinput`
+at a real caret, then asserts the character reached the screen **and** that none
+of those were called to put it there. Two companion tests assert that subscriber
+notification and the `onOperations` hook — the seam persistence and sync attach
+to — have not fired until the post-paint scheduler is flushed.
 
 This is the most important test in the repo. Everything else verifies that the
 code works; this verifies that the **architecture** still holds. Without it,
 "we keep persistence off the typing path" degrades to a comment within a quarter.
 
-## 5. React render accounting
+The React-commit half of this arrives with §5.
+
+## 5. React render accounting — *not built (Milestone 5)*
 
 ```
 type 50 characters → assert React commits ≤ bound
@@ -62,22 +62,40 @@ change selection into bold text → assert toolbar DID re-render exactly once
 Both directions matter: the second case proves the subscription is actually
 wired, not just that everything is memoized into inertness.
 
+The composer currently renders a visible toolbar render counter, which is the
+baseline this milestone has to drive down.
+
 ## 6. Browser — Playwright
 
-Real browser, real IndexedDB, real selection:
+**Built** — `apps/web/e2e/composer.spec.ts`, 8 tests, real Chromium. jsdom is
+not a browser: it synthesizes `beforeinput` rather than deriving it from real
+key events, and its Selection implementation is an approximation. Everything
+here is a claim only a genuine input pipeline can check.
 
-- **Typing correctness** — keyboard input produces the expected document; caret
-  lands correctly; IME composition via CDP `Input.imeSetComposition`.
-- **Recovery** — type, kill the page mid-flight, reopen, assert the draft
+- typing produces the expected document
+- Enter splits a block and typing continues in the new one
+- Backspace at offset 0 merges into the previous block
+- Ctrl+B produces a real `<strong>`
+- undo/redo run through the operation log, not browser history
+- backspace removes a whole emoji rather than half a surrogate pair
+- the caret does not drift across many keystrokes
+- no DOM the model cannot describe accumulates
+
+**Planned**, with the milestone that makes each possible:
+
+- **IME composition** via CDP `Input.imeSetComposition` — the biggest current
+  gap; `editor.ts` composition handling has no test at all.
+- **Recovery** (M8) — type, kill the page mid-flight, reopen, assert the draft
   including unflushed tail ops.
-- **Offline** — `context.setOffline(true)`, keep editing, assert edits persist
-  and queue; reconnect; assert replay and ack; assert no duplication.
-- **Lost-ack idempotency** — deliver op, drop ack, force replay, assert the
-  document has no duplicated text.
-- **Media interruption** — fail at 60%, assert the editor is still interactive
-  (type during the failure and verify the character lands), reconnect, assert
-  resume near 60% rather than from 0.
-- **Policy** — select a community, assert violations appear and publish blocks.
+- **Offline** (M9) — `context.setOffline(true)`, keep editing, assert edits
+  persist and queue; reconnect; assert replay and ack; assert no duplication.
+- **Lost-ack idempotency** (M9) — deliver op, drop ack, force replay, assert no
+  duplicated text.
+- **Media interruption** (M11) — fail at 60%, assert the editor is still
+  interactive (type during the failure and verify the character lands),
+  reconnect, assert resume near 60% rather than from 0.
+- **Policy** (M10) — select a community, assert violations appear and publish
+  blocks.
 
 ## 7. Performance benchmarks
 
@@ -98,9 +116,69 @@ seeded, deterministic profiles the Playwright tests use. Anything demoed by
 hand is reproducible in CI, which is what keeps the demo from being the only
 place a scenario has ever worked.
 
+## 9. Mutation verification — the practice that actually finds things
+
+**A test that has never failed is not known to work.** Before trusting any test
+that guards something important, break the implementation on purpose and confirm
+it goes red.
+
+This is not a formality here. It has caught real problems three times:
+
+| What was verified | What it found |
+| --- | --- |
+| `check-boundaries.mjs` | Confirmed it catches all three violation classes |
+| Conformance runner | Confirmed it fails on a wrong expectation, not just on a crash |
+| Patch property `P1` | Confirmed loosening the `sameShape` guard is caught |
+| Patch property `P2` | Confirmed disabling the block-skip is caught |
+| Hot-path guard | Confirmed a `fetch()` in the input task turns it red |
+| **Scheduler tests** | **Found that deleting the entire MessageChannel hop passed all 11 tests** |
+| **Purity property** | **Found that a live mutation bug passed, because the generator never reached that branch** |
+
+The last two are the point. Both were at 100% line coverage for the code in
+question. **Coverage measures execution, not assertion** — a test can run a line
+and assert nothing meaningful about it.
+
+Practical rules that came out of those two incidents:
+
+1. **Never assert only the absence of something generic.** `not.toThrow(TypeError)`
+   also passes when the code throws a *different* error, or when the input that
+   would trigger the bug is never generated. Pair it with a positive assertion —
+   a JSON snapshot of the input, a recorded call, an exact value.
+2. **Assert the mechanism, not just the outcome.** "The task ran asynchronously"
+   is satisfied by any deferral. "The task ran after a `MessageChannel` post
+   that happened after the frame callback" is satisfied by one.
+3. **Check the generators reach the interesting states.** Instrument them and
+   count. A property test over inputs that never include the edge case is a
+   confident-looking no-op.
+
+## 10. No timer guessing
+
+`await new Promise(r => setTimeout(r, 0))` is **not** a synchronization barrier
+for `MessagePort` delivery, microtasks, or animation frames. A scheduler test
+written that way here failed roughly one run in twelve — and about one in three
+under `--coverage`, where timing shifts.
+
+Two acceptable approaches, in order of preference:
+
+1. **Inject the async boundary** so the test drives it. `createPostPaintScheduler`
+   accepts `postAfterFrame` precisely so its tests contain no timers at all.
+2. **Wait on the condition, never on a duration** — `vi.waitFor(...)` — when the
+   real mechanism is the thing under test.
+
+A flaky test is worse than a missing one: it trains everyone to re-run the suite.
+
 ## Coverage philosophy
 
-No coverage-percentage target. Targeted instead:
+No coverage-percentage target and no CI threshold, for the reasons in §9. It is
+used to answer "where have we not looked," never "how correct are we."
+
+`pnpm test:coverage` reports it. Excluded: test files, the test-only generators
+in `testing/`, and the two pure `export *` barrels
+(`packages/{core,dom}/src/index.ts`). Nothing else — the contracts-only packages
+show up honestly at 0% rather than being hidden by a `**/index.ts` wildcard,
+which is what an earlier version of the config did.
+
+Where the effort goes:
 
 - `core` — near-total, it is the specification.
 - state machines (`sync`, `media`) — every transition, including invalid ones.
@@ -111,10 +189,11 @@ No coverage-percentage target. Targeted instead:
 
 ```
 pnpm test              unit + property + conformance
+pnpm test:coverage     the above, with a coverage report
 pnpm run typecheck     project references build
 pnpm run check:boundaries   dependency-direction enforcement
 pnpm run lint
-pnpm e2e               Playwright
+pnpm e2e               Playwright, real Chromium
 pnpm bench             benchmark harness → bench/results/
 pnpm run verify        boundaries + typecheck + lint + test (CI entry point)
                        does NOT run e2e or bench

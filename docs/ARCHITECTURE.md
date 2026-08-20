@@ -438,16 +438,20 @@ Full detail in **[docs/TESTING.md](./TESTING.md)**.
   replayed from empty yields the same document; serialize→deserialize is
   identity; undo/redo to arbitrary depth returns to a visited state.
 - **Conformance fixtures** — the JSON vectors from §9, runnable by other clients.
-- **Browser** (Playwright) — real typing, real IndexedDB, real refresh-recovery,
-  forced offline via CDP, media interruption and resume.
+- **Browser** (Playwright) — real typing today; real IndexedDB, refresh-recovery,
+  forced offline, and media interruption arrive with M8–M11.
 - **Hot-path guard tests** — the ban list in §2, mechanically enforced: spy on
   `fetch`/IndexedDB/`JSON.stringify`, dispatch a keystroke, assert zero calls
   before paint. This turns "we keep networking off the typing path" from a
   design intention into a test that fails when someone breaks it.
-- **React render accounting** — assert that N keystrokes cause a bounded number
-  of commits, and that the toolbar does not re-render on plain text entry.
-- **Benchmarks** — deterministic, seeded, repeatable; JSON output; run on the
-  scenario matrix (1K/10K/50K/100K chars × insert/paste/format/undo bursts).
+- **Mutation verification** — before trusting a test that guards something
+  important, break the implementation and confirm it goes red. This has caught
+  more than coverage has, including two suites that were green at 100% coverage
+  while the bug they were meant to catch was live.
+- **React render accounting** *(M5)* — assert that N keystrokes cause a bounded
+  number of commits, and that the toolbar does not re-render on plain text entry.
+- **Benchmarks** *(M6)* — deterministic, seeded, repeatable; JSON output; run on
+  the scenario matrix (1K/10K/50K/100K chars × insert/paste/format/undo bursts).
 
 Load testing here means *document* and *failure* load, not server RPS: large
 documents, burst input, CPU contention, and the network state matrix

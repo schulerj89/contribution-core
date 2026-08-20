@@ -7,7 +7,7 @@ an editor.
 > **Milestone 3 of 13.** There is a working editor: type, format, split blocks,
 > undo, redo. Underneath it are the pure TypeScript core (document model, nine
 > operations with inverses, coalescing undo, serialization) and a DOM layer that
-> patches only the blocks that changed. Covered by 178 unit and property tests,
+> patches only the blocks that changed. Covered by 222 unit and property tests,
 > 15 cross-platform conformance fixtures, and 8 real-browser end-to-end tests.
 >
 > Persistence, sync, media, community, and measurement land in the milestones

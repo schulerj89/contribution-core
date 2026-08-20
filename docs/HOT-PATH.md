@@ -74,6 +74,21 @@ back to back, low-priority work waits. Persistence has a hard ceiling
 That ceiling is the tradeoff — a bounded amount of unsaved work in exchange for
 uninterrupted typing — and it is a deliberate choice, not an oversight.
 
+Three properties of the drain that are not obvious:
+
+- **The queue is swapped before it runs.** A task that schedules more work lands
+  in the *next* frame. Otherwise a self-rescheduling task extends the current
+  batch indefinitely — into the frame budget it exists to stay out of.
+- **A failing task does not take the batch with it.** Each runs in its own
+  `try`/`catch` and errors go to `reportError`. These tasks are persistence,
+  sync, and the React notification; letting one storage-quota error drop the
+  notification queued behind it would present as the UI silently ceasing to
+  update, intermittently.
+- **Disposal stops the batch mid-flight.** A post-paint task may tear the editor
+  down; the work behind it must not run against a detached host.
+
+Each of these is a bug that existed before it was a rule.
+
 ## Banned from the hot path
 
 | Banned | Where it goes instead |

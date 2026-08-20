@@ -339,6 +339,30 @@ demonstrated property.
 
 ---
 
+## 18. Post-paint tasks report and continue, rather than failing fast
+
+**Decision.** Each task in the post-paint queue runs in its own `try`/`catch`;
+a failure goes to `reportError` and the batch continues.
+
+**Why.** The queue carries persistence, sync, the React notification, and
+metrics — independent concerns that happen to share a drain. Before this, one
+throwing task dropped everything queued behind it, so a storage-quota error
+would present as the UI silently ceasing to update, intermittently, with only a
+window `error` event to explain it.
+
+**Cost.** Errors are no longer loud by default. A task that fails every frame
+will spam `reportError` rather than halting anything, which is harder to notice
+in development than a thrown exception.
+
+**Why still correct.** These tasks are *deferred and independent by design*. If
+one of them needs to halt the others, that coupling should be explicit rather
+than an accident of iteration order.
+
+**Revisit:** if a task ever genuinely depends on an earlier one succeeding —
+which would mean it does not belong in this queue.
+
+---
+
 ## Open questions
 
 - Does bypassing React for the editable surface actually show up in the P99, or
