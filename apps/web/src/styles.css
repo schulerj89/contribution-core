@@ -290,3 +290,6 @@ code {
   color: var(--text);
   border-color: var(--accent);
 }
+
+.composer__recovery { color: var(--muted); }
+.composer__recovery--error { color: #ff6b6b; }

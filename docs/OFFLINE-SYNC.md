@@ -19,6 +19,11 @@ edit
   → prune acked ops from log
 ```
 
+> **Milestone 5 status.** The persistence half of this document is built and
+> tested: snapshot + tail log, batched writes, replay on load, gap detection.
+> The sync half — the queue, the transport, the state machine — is Milestone 6.
+> `acked` already exists in the schema because the two are one story.
+
 ## Storage layout (IndexedDB)
 
 ```
@@ -41,6 +46,27 @@ history. The snapshot is rewritten on idle when the tail exceeds ~200 ops.
 Writes are batched (flush on idle, or every 500ms, or every 64 ops — whichever
 first). The ceiling matters: it bounds worst-case data loss to a known,
 statable quantity instead of "however long the user typed without a gap."
+
+**What that bound actually means, stated plainly.** IndexedDB writes cannot be
+completed synchronously on unload — no browser storage API can. A
+`visibilitychange` or `beforeunload` flush *dispatches* a transaction, but the
+page can die before it commits. So an abrupt close really can lose up to the
+last 500ms or 64 operations. The mitigations are the short interval, the
+visibility-change flush, and showing the unsaved count in the UI so the state is
+visible rather than assumed. This is a limit of the platform, not a gap in the
+implementation; shortening the interval trades write volume against it.
+
+**Durability is reported honestly.** The unsaved count includes both the
+batcher's queue and writes already handed to IndexedDB but not yet committed.
+Reporting only the queue would flip the UI to "saved" the moment a flush was
+dispatched — a claim about intent rather than about durability. An earlier
+version did exactly that, which made the end-to-end test that waited on it
+vacuous.
+
+**Gaps are refused, not skipped.** If the log is missing an entry — a write lost
+to a crash or a quota error — recovery throws rather than replaying across the
+hole. A document reconstructed from a gapped log looks entirely plausible and is
+missing edits, and it then syncs.
 
 ## Recovery
 

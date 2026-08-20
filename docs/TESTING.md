@@ -85,8 +85,9 @@ here is a claim only a genuine input pipeline can check.
 
 - **IME composition** via CDP `Input.imeSetComposition` — the biggest current
   gap; `editor.ts` composition handling has no test at all.
-- **Recovery** (M5) — type, kill the page mid-flight, reopen, assert the draft
-  including unflushed tail ops.
+- **Recovery** — ✅ built. Type, reload, assert the draft comes back; assert
+  recovery is repeatable across several reloads; assert text is not duplicated
+  by a snapshot replaying operations it already contains.
 - **Offline** (M6) — `context.setOffline(true)`, keep editing, assert edits
   persist and queue; reconnect; assert replay and ack; assert no duplication.
 - **Lost-ack idempotency** (M6) — deliver op, drop ack, force replay, assert no
@@ -133,6 +134,8 @@ This is not a formality here. It has caught real problems three times:
 | Hot-path guard | Confirmed a `fetch()` in the input task turns it red |
 | **Scheduler tests** | **Found that deleting the entire MessageChannel hop passed all 11 tests** |
 | **Purity property** | **Found that a live mutation bug passed, because the generator never reached that branch** |
+| Persistence `P2` | Found the snapshot being written with a stale sequence, so recovery double-applied operations |
+| Persistence e2e | Confirmed both unit and browser tests kill that same mutant |
 
 The last two are the point. Both were at 100% line coverage for the code in
 question. **Coverage measures execution, not assertion** — a test can run a line

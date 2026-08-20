@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 
 /**
  * Real-browser behaviour.
@@ -110,4 +111,94 @@ test('typing does not accumulate stray DOM the model cannot describe', async ({ 
       .filter((tag) => !allowed.has(tag));
   });
   expect(unknown).toEqual([]);
+});
+
+/**
+ * Persistence, in a real browser with real IndexedDB.
+ *
+ * The unit tests use fake-indexeddb, which is a faithful spec implementation
+ * but still not a browser: it does not survive a navigation, which is the
+ * entire behaviour being claimed here.
+ */
+
+/**
+ * Wait for edits to become DURABLE.
+ *
+ * Waits for "unsaved" to appear FIRST. Waiting only for "saved" is vacuous —
+ * it is already true before you type — and a test that reloads on that signal
+ * races the 500ms flush window and reads an empty database.
+ */
+async function waitForSaved(page: Page) {
+  const stats = page.locator('.composer__stats');
+  await expect(stats).toContainText('unsaved');
+  await expect(stats).toContainText('· saved');
+}
+
+test.describe('draft persistence', () => {
+  // No database cleanup here on purpose. Playwright gives each test a fresh
+  // browser context with its own storage partition, and an explicit
+  // `deleteDatabase` is actively harmful: it BLOCKS while the page holds a
+  // connection, then completes later — wiping the draft in the middle of the
+  // test that was verifying it.
+
+  test('a draft survives a refresh', async ({ page }) => {
+    await page.click('.composer > *:first-child');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' IMPORTANT WORK');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Second paragraph.');
+
+    const before = await page.locator('.composer').innerText();
+    await waitForSaved(page);
+
+    await page.reload();
+    await page.locator('.composer').waitFor();
+    await expect(page.locator('.composer__recovery')).toContainText('recovered draft');
+    expect(await page.locator('.composer').innerText()).toBe(before);
+  });
+
+  test('recovery is repeatable, not a one-shot', async ({ page }) => {
+    await page.click('.composer > *:first-child');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' first');
+    await waitForSaved(page);
+    await page.reload();
+    await page.locator('.composer').waitFor();
+    await expect(page.locator('.composer__recovery')).toContainText('recovered');
+
+    await page.click('.composer > *:first-child');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' second');
+    await waitForSaved(page);
+    await page.reload();
+    await page.locator('.composer').waitFor();
+
+    const text = await page.locator('.composer').innerText();
+    expect(text).toContain('first');
+    expect(text).toContain('second');
+  });
+
+  test('does not duplicate text across repeated refreshes', async ({ page }) => {
+    // The failure this guards is specific: a snapshot written with a stale
+    // sequence number makes recovery replay operations it already contains,
+    // and the draft grows a little more corrupt on every reload.
+    await page.click('.composer > *:first-child');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' XYZ');
+    await waitForSaved(page);
+
+    for (let i = 0; i < 3; i += 1) {
+      await page.reload();
+      await page.locator('.composer').waitFor();
+      await expect(page.locator('.composer__recovery')).toContainText('recovered');
+    }
+
+    const text = await page.locator('.composer').innerText();
+    expect(text.match(/XYZ/g) ?? []).toHaveLength(1);
+  });
+
+  test('an empty database starts a fresh draft rather than failing', async ({ page }) => {
+    await expect(page.locator('.composer__recovery')).toContainText('new draft');
+    await expect(page.locator('.composer')).toContainText('Start composing.');
+  });
 });

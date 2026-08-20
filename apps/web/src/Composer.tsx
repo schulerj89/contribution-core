@@ -6,8 +6,17 @@ import {
   type InputIntent,
 } from '@contribution/dom';
 import { MetricsCollector } from '@contribution/perf';
-import { asBlockId, createDocument, createParagraph, asDocumentId } from '@contribution/core';
-import type { BlockId } from '@contribution/core';
+import { IndexedDbDraftStore } from '@contribution/persistence';
+import {
+  asBlockId,
+  asClientId,
+  asDocumentId,
+  asDraftId,
+  asOpId,
+  createDocument,
+  createParagraph,
+} from '@contribution/core';
+import type { BlockId, ContributionDocument } from '@contribution/core';
 import { MetricsPanel } from './Metrics.js';
 
 /**
@@ -23,9 +32,42 @@ import { MetricsPanel } from './Metrics.js';
  * currently DOES re-render is the baseline Milestone 7 has to improve on — and
  * the counter below makes it visible rather than theoretical.
  */
+const DRAFT_ID = asDraftId('draft-1');
+
+/**
+ * Stable per-installation id.
+ *
+ * Persisted so a reopened tab keeps its identity: operation ids are the unit of
+ * sync idempotency, and a client that reintroduces itself under a new name on
+ * every load would defeat server-side deduplication.
+ */
+const CLIENT_ID = asClientId(
+  localStorage.getItem('contribution.clientId') ??
+    (() => {
+      const id = `client-${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem('contribution.clientId', id);
+      return id;
+    })(),
+);
+
+const FRESH_DOCUMENT = (): ContributionDocument =>
+  createDocument(asDocumentId('draft-1'), [
+    createParagraph(asBlockId('b0'), 'Start composing.'),
+    createParagraph(asBlockId('b1'), ''),
+  ]);
+
 interface Wiring {
   readonly editor: ContributionEditor;
   readonly collector: MetricsCollector;
+  readonly store: IndexedDbDraftStore;
+}
+
+interface RecoveryState {
+  readonly replayedOps?: number;
+  readonly pendingOps?: number;
+  readonly error?: string;
+  /** The user typed before storage answered; their edits won. */
+  readonly skipped?: boolean;
 }
 
 export function Composer() {
@@ -40,10 +82,12 @@ export function Composer() {
    * polled a dead collector and reported "no input sampled yet" forever.
    */
   const [wiring, setWiring] = useState<Wiring | null>(null);
+  const [recovery, setRecovery] = useState<RecoveryState | null>(null);
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
+    let cancelled = false;
 
     // ONE scheduler, shared by the editor and the probe.
     //
@@ -56,13 +100,17 @@ export function Composer() {
       scheduleAfterPaint: (callback) => scheduler.schedule(callback),
     });
 
+    const store = new IndexedDbDraftStore({
+      draftId: DRAFT_ID,
+      now: () => performance.now(),
+      scheduleAfterPaint: (callback) => scheduler.schedule(callback),
+    });
+
     let sequence = 0;
+    let clientSeq = 0;
     const editor = new ContributionEditor({
       host,
-      initialDocument: createDocument(asDocumentId('draft-1'), [
-        createParagraph(asBlockId('b0'), 'Start composing.'),
-        createParagraph(asBlockId('b1'), ''),
-      ]),
+      initialDocument: FRESH_DOCUMENT(),
       ids: { newBlockId: (): BlockId => asBlockId(`b${(sequence += 1)}-${Date.now()}`) },
       scheduler,
       hooks: {
@@ -70,6 +118,31 @@ export function Composer() {
         onInputEnd: (timing) => {
           collector.recordApply(timing.applyMs);
           collector.recordPatch(timing.patchMs);
+        },
+        // Runs AFTER paint. This is the seam the hot-path guard protects: the
+        // editor knows nothing about IndexedDB, and persistence never sees a
+        // keystroke.
+        onOperations: (ops, doc) => {
+          for (const op of ops) {
+            store.enqueue(
+              {
+                opId: asOpId(`${CLIENT_ID}-${(clientSeq += 1)}`),
+                clientId: CLIENT_ID,
+                seq: 0, // assigned by the store
+                baseVersion: doc.version,
+                op,
+                createdAt: Date.now(),
+              },
+              doc,
+              {
+                draftId: DRAFT_ID,
+                lifecycle: 'dirty',
+                updatedAt: Date.now(),
+                lastAckedSeq: 0,
+                targetCommunityId: null,
+              },
+            );
+          }
         },
       },
     });
@@ -82,12 +155,53 @@ export function Composer() {
       frameHandle = requestAnimationFrame(onFrame);
     });
 
-    setWiring({ editor, collector });
+    setWiring({ editor, collector, store });
+
+    // Recovery is async, so the editor mounts with a fresh document and is
+    // replaced once storage answers. Doing it the other way round — waiting
+    // for IndexedDB before showing anything — would put a database read
+    // between the user and their cursor.
+    void store
+      .open()
+      .then((recovered) => {
+        if (cancelled || !recovered) return;
+
+        // The other half of the pre-load race. The store buffers operations
+        // typed before recovery lands; this stops the recovered document from
+        // overwriting them on screen. Version > 0 means the user already
+        // edited, and their keystrokes outrank a stale disk read.
+        if (editor.getDocument().version > 0) {
+          setRecovery({ skipped: true, replayedOps: recovered.replayedOpCount });
+          return;
+        }
+
+        editor.replaceDocument(recovered.document);
+        setRecovery({
+          replayedOps: recovered.replayedOpCount,
+          pendingOps: recovered.pendingOps.length,
+        });
+      })
+      .catch((error: unknown) => {
+        // A draft that will not load must be loud, not silently replaced by an
+        // empty one — that is indistinguishable from losing the user's work.
+        console.error('[persistence] recovery failed', error);
+        setRecovery({ error: String(error) });
+      });
+
+    // The last line of defence for the batching window: on tab hide there may
+    // be no next frame, so flush synchronously rather than hoping for one.
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') store.flush('visibility-change');
+    };
+    document.addEventListener('visibilitychange', onHide);
 
     return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onHide);
       cancelAnimationFrame(frameHandle);
       editor.dispose();
       collector.dispose();
+      store.close();
       scheduler.dispose();
       setWiring(null);
     };
@@ -103,7 +217,7 @@ export function Composer() {
         suppressContentEditableWarning
         // No children, ever. React must not own this subtree.
       />
-      <Stats editor={wiring?.editor ?? null} />
+      <Stats editor={wiring?.editor ?? null} store={wiring?.store ?? null} recovery={recovery} />
       <MetricsPanel collector={wiring?.collector ?? null} editor={wiring?.editor ?? null} />
     </>
   );
@@ -161,8 +275,25 @@ function Toolbar({ editor }: { editor: ContributionEditor | null }) {
   );
 }
 
-function Stats({ editor }: { editor: ContributionEditor | null }) {
+function Stats({
+  editor,
+  store,
+  recovery,
+}: {
+  editor: ContributionEditor | null;
+  store: IndexedDbDraftStore | null;
+  recovery: RecoveryState | null;
+}) {
   const snapshot = useEditorSnapshot(editor);
+  // Durability changes when IndexedDB commits, which React has no way to
+  // observe. Polling is the honest mechanism, and it is off the hot path.
+  const [unsaved, setUnsaved] = useState(0);
+  useEffect(() => {
+    if (!store) return;
+    const handle = window.setInterval(() => setUnsaved(store.unsavedCount), 150);
+    return () => window.clearInterval(handle);
+  }, [store]);
+
   if (!snapshot) return null;
 
   const chars = snapshot.doc.blocks.reduce(
@@ -173,6 +304,21 @@ function Stats({ editor }: { editor: ContributionEditor | null }) {
   return (
     <p className="panel__note composer__stats">
       {snapshot.doc.blocks.length} blocks · {chars} chars · v{snapshot.doc.version}
+      {' · '}
+      {recovery?.error ? (
+        <span className="composer__recovery composer__recovery--error">
+          recovery failed — {recovery.error}
+        </span>
+      ) : recovery?.skipped ? (
+        <span className="composer__recovery">edited before recovery — kept your text</span>
+      ) : recovery ? (
+        <span className="composer__recovery">
+          recovered draft ({recovery.replayedOps} ops replayed)
+        </span>
+      ) : (
+        <span className="composer__recovery">new draft</span>
+      )}
+      {unsaved > 0 ? ` · ${unsaved} unsaved` : ' · saved'}
     </p>
   );
 }

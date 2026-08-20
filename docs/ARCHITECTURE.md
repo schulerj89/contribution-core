@@ -1,9 +1,9 @@
 # Contribution Core — Architecture Plan
 
-> Status: **Milestone 4 of 13.** Built: the pure core (§4), the browser editor
-> and hot path (§2), the measurement (§10), and the boundary enforcement (§1).
-> Not built: persistence, sync, media, community — which means everything typed
-> is lost on refresh, and the offline-first claim in §5 is entirely unexercised.
+> Status: **Milestone 5 of 13.** Built: the pure core (§4), the browser editor
+> and hot path (§2), the measurement (§10), draft persistence (§5), and the
+> boundary enforcement (§1). Not built: sync, media, community — so a draft now
+> survives a refresh, but nothing leaves the device.
 >
 > Latency has now been measured; the results and their caveats are in
 > [PERFORMANCE.md](./PERFORMANCE.md). Measuring also showed the original §10
@@ -479,8 +479,8 @@ documents, burst input, CPU contention, and the network state matrix
 | 2 | Pure TS core | Ops + undo/redo + property tests green, zero deps verified | ✅ |
 | 3 | Minimal browser editor | Typing works in a real browser; patch provably touches only changed blocks | ✅ |
 | 4 | Input→paint instrumentation | Both measurement methods live, JSON export | ✅ |
-| 5 | **IndexedDB drafts** | **Refresh recovers draft; writes provably off hot path** | ← next |
-| 6 | Offline queue + mock sync | Offline edit → reconnect → replay → ack | |
+| 5 | IndexedDB drafts | Refresh recovers draft; writes provably off hot path | ✅ |
+| 6 | **Offline queue + mock sync** | **Offline edit → reconnect → replay → ack** | ← next |
 | 7 | React shell + subscriptions | Render accounting proves toolbar doesn't re-render on typing | |
 | 8 | Perf HUD + benchmark harness | `pnpm bench` produces comparable JSON | |
 | 9 | Large-document stress | 100K-char scenario runs; results recorded honestly, pass or fail | |

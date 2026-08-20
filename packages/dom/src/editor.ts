@@ -157,6 +157,30 @@ export class ContributionEditor {
     return this.doc;
   }
 
+  /**
+   * Swap in a document from outside — a recovered draft, or a server
+   * reconciliation.
+   *
+   * History is RESET rather than preserved. Undo entries hold inverse
+   * operations addressed to specific block ids in the previous document; after
+   * a swap those ids may not exist, so undoing would either throw or corrupt.
+   * Discarding is the honest option, and it matches the user's mental model:
+   * the recovered draft is where the session starts.
+   *
+   * Goes through the same `patch` as an edit, so recovery cannot produce DOM
+   * that a normal edit could not.
+   */
+  replaceDocument(next: ContributionDocument): void {
+    const previous = this.doc;
+    this.doc = next;
+    this.history = emptyHistory;
+    this.selection = null;
+
+    patch(this.host, previous, next);
+    this.snapshot = this.buildSnapshot();
+    this.scheduler.schedule(() => this.notify());
+  }
+
   /** Applies operations as if the user had performed them. Used by the toolbar
    *  and by tests, so both exercise the same path as typing. */
   perform(intent: InputIntent): boolean {

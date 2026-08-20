@@ -4,7 +4,7 @@ An architecture prototype for a contribution composer — the journey from
 *"I have something to share"* to *published*, including the parts that are not
 an editor.
 
-> **Milestone 4 of 13 complete; 5 (persistence) next.** There is a working editor: type, format, split blocks,
+> **Milestone 5 of 13 complete; 6 (offline sync) next.** There is a working editor: type, format, split blocks,
 > undo, redo. Underneath it are the pure TypeScript core (document model, nine
 > operations with inverses, coalescing undo, serialization) and a DOM layer that
 > patches only the blocks that changed. Covered by 261 unit and property tests,
@@ -19,22 +19,23 @@ an editor.
 
 ## Can you use it?
 
-Not yet, and the reason is specific: **nothing survives a refresh.** The
-document lives entirely in memory. Verified in a real browser:
+For writing something and coming back to it — yes, as of Milestone 5. Verified
+in a real browser:
 
 | | |
 | --- | --- |
 | type, paste, format, split blocks, undo/redo | ✅ works |
 | select-all → delete → keep typing | ✅ works |
-| **survives a refresh** | ❌ **Milestone 5** |
+| **survives a refresh** | ✅ **works** |
+| leaves the device (sync/backup) | ❌ Milestone 6 |
 | attach media | ❌ Milestone 11 |
 | pick a community / see its rules | ❌ Milestone 10 |
 | publish | ❌ Milestone 13 |
 
-So it is a working editor *surface*, not a tool you would write anything real
-in — you would lose the first thing you wrote. Persistence was pulled forward
-from 8 to 5 for exactly that reason; the reasoning is in
-[ARCHITECTURE.md §12](docs/ARCHITECTURE.md).
+Drafts are stored locally in IndexedDB and recovered on load. **Nothing leaves
+the device**: clear your browser storage and the draft is gone. Writes are
+batched, so an abrupt close can lose up to the last 500ms or 64 operations —
+a bound that is stated, tested, and shown in the UI as an unsaved count.
 
 Two further gaps worth knowing about, both real and both currently untested:
 **IME composition** (anyone typing Chinese, Japanese, or Korean) and

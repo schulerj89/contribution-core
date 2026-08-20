@@ -6,9 +6,18 @@
   "description": "IndexedDB draft snapshots and operation log. Batched, always off the hot path.",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
-  "exports": { ".": "./src/index.ts" },
-  "scripts": { "build": "tsc --build", "test": "vitest run" },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc --build",
+    "test": "vitest run"
+  },
   "dependencies": {
     "@contribution/core": "workspace:*"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "^6.0.0",
+    "fast-check": "^3.23.2"
   }
 }
