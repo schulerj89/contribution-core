@@ -17,13 +17,38 @@ import type {
   Span,
 } from './document.js';
 import type { BlockId, DocumentId, MediaId } from './ids.js';
+import { normalizeBlock } from './blocks.js';
+import { OperationError } from './errors.js';
 import { normalizeSpans } from './spans.js';
 
+/**
+ * Blocks are normalized and checked for duplicate ids here, matching what
+ * `deserialize` enforces.
+ *
+ * Without normalization a hand-built document breaks the documented
+ * `deserialize(serialize(d)) ≡ d` property — `[{"a"},{"b"}]` round-trips to
+ * `[{"ab"}]` — and duplicate ids make `findBlockIndex` silently resolve to the
+ * first match, so every later operation targets the wrong block.
+ */
 export function createDocument(
   id: DocumentId,
   blocks: readonly Block[] = [],
 ): ContributionDocument {
-  return { id, schemaVersion: SCHEMA_VERSION, blocks, version: 0 };
+  const seen = new Set<string>();
+  for (const block of blocks) {
+    if (seen.has(block.id)) {
+      throw new OperationError('INVALID_RANGE', `duplicate block id "${block.id}"`, {
+        blockId: block.id,
+      });
+    }
+    seen.add(block.id);
+  }
+  return {
+    id,
+    schemaVersion: SCHEMA_VERSION,
+    blocks: blocks.map(normalizeBlock),
+    version: 0,
+  };
 }
 
 /** A document with one empty paragraph — the state a fresh composer opens in. */

@@ -35,6 +35,11 @@ the contract quietly becomes a Web-only contract.
 | --- | --- |
 | `document/round-trip.json` | Every block and mark type survives serialize → deserialize |
 | `operations/insert-text-inherits-marks.json` | Boundary offsets resolve left, so typing continues a run |
+| `operations/mark-inheritance-at-offset-zero.json` | Offset 0 necessarily resolves right — no preceding span |
+| `operations/no-op-semantics.json` | Version advances, inverse is empty, no undo entry created |
+| `history/delete-coalescing.json` | Backspace adjacency: each delete ends where the last began |
+| `history/forward-delete-coalescing.json` | Forward-delete adjacency: repeats at a fixed offset |
+| `history/coalesced-inverse-ordering.json` | Coalesced inverses replay newest-first |
 | `operations/delete-mixed-marks-inverse.json` | Mixed-mark delete inverts to one InsertText per run |
 | `operations/add-mark-partial-inverse.json` | Only the sub-ranges that changed are un-marked on undo |
 | `operations/marks-overlap.json` | Canonical mark ordering (bold, italic, link) |
@@ -61,9 +66,21 @@ nothing else, because anything clever would be behavior a native client could
 not reproduce.
 
 Supported assertions: `then.document`, `then.inverse` (of the last operation),
-`then.undoEntryCount`, and `then.throws` (an `OperationError` code). Every
-fixture additionally asserts that its resulting document survives a
-serialization round trip.
+`then.undoEntryCount`, `then.afterUndoAll`, and `then.throws` (an
+`OperationError` code). Every fixture additionally asserts that its resulting
+document survives a serialization round trip.
+
+Two guards keep the suite from passing vacuously:
+
+- **Expectations must already be canonical.** The runner deserializes
+  `then.document`, and deserialization normalizes — so without this check a
+  fixture could state `[{"he"},{"llo"}]` where the answer is `[{"hello"}]`,
+  pass in TypeScript, and fail a native runner comparing raw JSON.
+- **Unknown `then` keys fail the run.** A fixture asserting something the runner
+  does not implement would otherwise pass by doing nothing.
+
+`platformOverrides` (below) is specified but **not implemented**; a fixture
+carrying one currently fails rather than silently having no effect.
 
 ## Deliberate divergence
 

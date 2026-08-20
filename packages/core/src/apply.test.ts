@@ -346,12 +346,25 @@ describe('InsertBlock / RemoveBlock', () => {
 describe('no-op operations', () => {
   it('advance version but leave the document unchanged, with an empty inverse', () => {
     const doc = mixedDoc();
+    // Snapshot the INPUT before calling apply. Comparing `result.doc` to `doc`
+    // is not a real assertion here: the result shares block objects with the
+    // input, so a mutating implementation would corrupt both and still compare
+    // equal to itself.
+    const before = JSON.stringify(doc);
+
     const ops: Operation[] = [
       { type: 'InsertText', blockId: bid('p1'), offset: 0, text: '' },
       { type: 'DeleteText', blockId: bid('p1'), offset: 0, length: 0 },
+      {
+        type: 'AddMark',
+        range: { start: { blockId: bid('p1'), offset: 2 }, end: { blockId: bid('p1'), offset: 5 } },
+        mark: BOLD,
+      },
     ];
+
     for (const op of ops) {
       const result = apply(doc, op);
+      expect(JSON.stringify(doc), `${op.type} mutated its input`).toBe(before);
       expect(structurallyEqual(result.doc, doc)).toBe(true);
       expect(result.doc.version).toBe(doc.version + 1);
       expect(result.inverse).toEqual([]);

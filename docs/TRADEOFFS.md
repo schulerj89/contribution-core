@@ -95,7 +95,7 @@ the persistence layer.
 
 ## 5. Flat block list instead of a nested tree
 
-**Why.** `O(1)` block lookup, trivial keyed DOM diff, simpler operations.
+**Why.** Cheap block lookup, trivial keyed DOM diff, simpler operations.
 Contributions are a sequence of blocks.
 
 **Cost.** No nested structures (list inside quote inside list).
@@ -229,6 +229,44 @@ operation whose payload grows with content. A paste of a large block produces a
 large log entry. Acceptable — it is bounded by the block, and the alternative
 (a content-free insert plus a stream of InsertText ops) is worse for both replay
 cost and readability.
+
+---
+
+## 13. Validating link schemes in core
+
+**Decision.** `deserialize` rejects link hrefs whose scheme is not `http:`,
+`https:`, or `mailto:`. Relative hrefs are allowed.
+
+**Why in core rather than the renderer.** A `javascript:` href is an XSS vector,
+and "which links are valid" is document semantics, not presentation. Left to
+each renderer it would have to be reimplemented — correctly — three times, and
+the first platform to forget carries the vulnerability alone.
+
+**Cost.** Core now encodes a security policy, which is a slight widening of its
+remit. An allowlist also rejects schemes a future product might want
+(`tel:`, deep links); adding one is a wire-format change requiring all clients
+to agree, which is arguably the correct level of friction.
+
+**Not sufficient on its own.** The renderer must still escape, and this does not
+address open-redirect or phishing concerns. It closes one specific hole at the
+layer where all three platforms share an answer.
+
+---
+
+## 14. Duplicate marks are rejected, not resolved
+
+**Decision.** A span carrying two marks of the same type fails deserialization.
+
+**Why.** `normalizeMarks` internally keeps the last of each type. Exposing that
+as a wire-format rule would make correctness depend on an arbitrary tie-break
+that a Swift or Kotlin implementer, writing "at most one mark per type," is
+equally likely to resolve as first-wins — producing two clients that render
+different links for identical bytes. Rejecting removes the ambiguity instead of
+documenting it.
+
+**Cost.** A lenient client that emits duplicates gets an error rather than a
+best-effort read. Correct for a prototype defining a contract; a mature system
+might prefer to accept and repair at a version boundary.
 
 ---
 

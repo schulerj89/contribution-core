@@ -93,8 +93,10 @@ function arbBlock(id: BlockId): fc.Arbitrary<Block> {
   );
 }
 
+/** `min: 0` so the empty document — reachable by deleting the last block — is
+ *  also generated as a STARTING state, not only as an intermediate one. */
 export const arbDocument: fc.Arbitrary<ContributionDocument> = fc
-  .integer({ min: 1, max: 4 })
+  .integer({ min: 0, max: 4 })
   .chain((count) =>
     fc.tuple(...Array.from({ length: count }, (_, i) => arbBlock(bid(`b${i}`)))),
   )
@@ -127,13 +129,22 @@ export function arbOperationFor(doc: ContributionDocument): fc.Arbitrary<Operati
     options.push(
       arbTextBlockRef.chain((block) =>
         fc
-          .tuple(fc.integer({ min: 0, max: blockLength(block) }), arbText(), arbMarks)
+          .tuple(
+            fc.integer({ min: 0, max: blockLength(block) }),
+            // minLength 0: zero-length inserts are a real no-op path that
+            // previously had no property coverage at all, which let a purity
+            // bug hide there.
+            arbText(0),
+            // `undefined` exercises the mark-INHERITANCE path in apply(); a
+            // generator that always supplies marks never reaches it.
+            fc.option(arbMarks, { nil: undefined }),
+          )
           .map<Operation>(([offset, text, marks]) => ({
             type: 'InsertText',
             blockId: block.id,
             offset,
             text,
-            marks,
+            ...(marks !== undefined ? { marks } : {}),
           })),
       ),
     );

@@ -12,6 +12,7 @@
  */
 
 import type { Mark, MarkType, Span } from './document.js';
+import { OperationError } from './errors.js';
 
 /** Canonical mark ordering. Fixed so every platform serializes marks the same. */
 const MARK_ORDER: Record<MarkType, number> = { bold: 0, italic: 1, link: 2 };
@@ -98,13 +99,22 @@ export function spansLength(spans: readonly Span[]): number {
  * Locate an offset within a span list.
  *
  * At a span boundary this resolves to the PRECEDING span, so text typed at the
- * end of a bold run inherits bold — which is what users expect. Offset 0 in an
- * empty list resolves to index 0 with no marks.
+ * end of a bold run inherits bold — which is what users expect.
+ *
+ * Throws on an out-of-range offset rather than returning a clamped result. An
+ * earlier version returned `{ spanIndex: spans.length, spanOffset: 0 }` for a
+ * past-the-end offset: two meaningless fields, no error, and a caller free to
+ * act on them.
  */
 export function locateOffset(
   spans: readonly Span[],
   offset: number,
 ): { spanIndex: number; spanOffset: number } {
+  if (!Number.isInteger(offset) || offset < 0) {
+    throw new OperationError('OFFSET_OUT_OF_RANGE', `offset ${offset} must be a non-negative integer`, {
+      offset,
+    });
+  }
   let consumed = 0;
   for (let i = 0; i < spans.length; i += 1) {
     const span = spans[i] as Span;
@@ -113,10 +123,25 @@ export function locateOffset(
     }
     consumed += span.text.length;
   }
-  return { spanIndex: spans.length, spanOffset: 0 };
+  // Only reachable for an empty span list, where offset 0 is the sole valid
+  // position; a non-empty list always returns from the loop for offset <= total.
+  if (offset === consumed) return { spanIndex: 0, spanOffset: 0 };
+  throw new OperationError(
+    'OFFSET_OUT_OF_RANGE',
+    `offset ${offset} exceeds span list of length ${consumed}`,
+    { offset, length: consumed },
+  );
 }
 
-/** Marks that text inserted at `offset` should inherit. */
+/**
+ * Marks that text inserted at `offset` should inherit.
+ *
+ * At offset 0 there is no preceding span, so this necessarily resolves RIGHT
+ * and inherits from the following span — typing at the start of a bold
+ * paragraph continues bold. That asymmetry is deliberate and is pinned by
+ * `fixtures/operations/mark-inheritance-at-offset-zero.json`, because a native
+ * client would just as plausibly return no marks there.
+ */
 export function marksAtOffset(spans: readonly Span[], offset: number): Mark[] {
   if (spans.length === 0) return [];
   const { spanIndex } = locateOffset(spans, offset);

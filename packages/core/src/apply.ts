@@ -35,11 +35,10 @@ import type {
 } from './operations.js';
 import { OperationError } from './errors.js';
 import {
+  asTextBlock,
   assertOffsetInBlock,
   blockLength,
   findBlockIndex,
-  getBlock,
-  getTextBlock,
   rangeWithinBlock,
   replaceBlock,
   resolveRange,
@@ -59,6 +58,7 @@ import {
   withMark,
   withoutMark,
 } from './spans.js';
+import { deserializeBlock } from './serialize.js';
 
 export function apply(doc: ContributionDocument, op: Operation): ApplyResult {
   switch (op.type) {
@@ -105,7 +105,7 @@ export function applyAll(
 
 function applyInsertText(doc: ContributionDocument, op: InsertTextOp): ApplyResult {
   const index = findBlockIndex(doc, op.blockId);
-  const block = getTextBlock(doc, op.blockId);
+  const block = asTextBlock(doc.blocks[index] as Block);
   assertOffsetInBlock(block, op.offset);
 
   if (op.text.length === 0) {
@@ -127,7 +127,7 @@ function applyInsertText(doc: ContributionDocument, op: InsertTextOp): ApplyResu
 
 function applyDeleteText(doc: ContributionDocument, op: DeleteTextOp): ApplyResult {
   const index = findBlockIndex(doc, op.blockId);
-  const block = getTextBlock(doc, op.blockId);
+  const block = asTextBlock(doc.blocks[index] as Block);
   assertOffsetInBlock(block, op.offset);
 
   if (!Number.isInteger(op.length) || op.length < 0) {
@@ -189,7 +189,7 @@ function insertsForSpans(
 
 function applySplitBlock(doc: ContributionDocument, op: SplitBlockOp): ApplyResult {
   const index = findBlockIndex(doc, op.blockId);
-  const block = getTextBlock(doc, op.blockId);
+  const block = asTextBlock(doc.blocks[index] as Block);
   assertOffsetInBlock(block, op.offset);
 
   if (doc.blocks.some((existing) => existing.id === op.newBlockId)) {
@@ -220,9 +220,12 @@ function applySplitBlock(doc: ContributionDocument, op: SplitBlockOp): ApplyResu
 
 function applyMergeBlock(doc: ContributionDocument, op: MergeBlockOp): ApplyResult {
   const targetIndex = findBlockIndex(doc, op.intoBlockId);
-  const sourceIndex = findBlockIndex(doc, op.blockId);
+  const candidate = doc.blocks[targetIndex + 1];
 
-  if (sourceIndex !== targetIndex + 1) {
+  if (!candidate || candidate.id !== op.blockId) {
+    // Scan for the source only on the failure path, so an unknown block still
+    // reports UNKNOWN_BLOCK rather than a misleading NOT_ADJACENT.
+    const sourceIndex = findBlockIndex(doc, op.blockId);
     throw new OperationError(
       'NOT_ADJACENT',
       `block "${op.blockId}" must immediately follow "${op.intoBlockId}" to merge`,
@@ -230,8 +233,8 @@ function applyMergeBlock(doc: ContributionDocument, op: MergeBlockOp): ApplyResu
     );
   }
 
-  const target = getTextBlock(doc, op.intoBlockId);
-  const source = getTextBlock(doc, op.blockId);
+  const target = asTextBlock(doc.blocks[targetIndex] as Block);
+  const source = asTextBlock(candidate);
   const splitOffset = spansLength(target.spans);
   const merged = withSpans(target, normalizeSpans([...target.spans, ...source.spans]));
 
@@ -260,7 +263,7 @@ function applyMergeBlock(doc: ContributionDocument, op: MergeBlockOp): ApplyResu
 
 function applySetBlockType(doc: ContributionDocument, op: SetBlockTypeOp): ApplyResult {
   const index = findBlockIndex(doc, op.blockId);
-  const block = getTextBlock(doc, op.blockId);
+  const block = asTextBlock(doc.blocks[index] as Block);
 
   const next: TextBlock =
     op.blockType === 'heading'
@@ -291,7 +294,11 @@ function applyInsertBlock(doc: ContributionDocument, op: InsertBlockOp): ApplyRe
     );
   }
 
-  const block = normalizeBlock(op.block);
+  // Validated, not merely normalized. An InsertBlock arriving from a replayed
+  // log or a remote client is untrusted input; without this, a block with
+  // `level: 9` enters the document and only fails later at save time — the
+  // wrong end of the pipeline to discover corruption.
+  const block = deserializeBlock(op.block);
   return {
     doc: spliceBlocks(doc, op.atIndex, 0, [block]),
     inverse: [{ type: 'RemoveBlock', blockId: op.block.id }],
@@ -300,18 +307,12 @@ function applyInsertBlock(doc: ContributionDocument, op: InsertBlockOp): ApplyRe
 
 function applyRemoveBlock(doc: ContributionDocument, op: RemoveBlockOp): ApplyResult {
   const index = findBlockIndex(doc, op.blockId);
-  const block = getBlock(doc, op.blockId);
+  const block = doc.blocks[index] as Block;
 
   return {
     doc: spliceBlocks(doc, index, 1, []),
     inverse: [{ type: 'InsertBlock', block, atIndex: index }],
   };
-}
-
-/** Incoming blocks are normalized so externally-built blocks match apply's
- *  canonical form — otherwise deep equality against a fixture would fail. */
-function normalizeBlock(block: Block): Block {
-  return isTextBlock(block) ? withSpans(block, normalizeSpans(block.spans)) : block;
 }
 
 // ---------------------------------------------------------------------------

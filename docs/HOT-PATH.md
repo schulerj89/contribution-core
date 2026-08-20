@@ -138,11 +138,45 @@ For an insert into a document with `B` blocks, edited block of `S` spans:
 | Step | Cost |
 | --- | --- |
 | Adapter | `O(1)` |
-| `apply` | `O(S)` span rebuild + `O(B)` block-array reference copy |
+| `apply` — locate block | `O(B)` linear scan, **position-dependent** |
+| `apply` — rebuild spans | `O(S)` |
+| `apply` — copy block array | `O(B)` reference copy |
 | DOM patch | `O(S)` for the edited block, `O(1)` blocks visited |
 | Selection restore | `O(1)` |
 
-The `O(B)` reference copy is the known ceiling (ARCHITECTURE §13.6). At 1K
-blocks it is a few microseconds of `memcpy`. At 50K blocks it is measurable, and
-if Milestone 7 shows it in the P99, the answer is a chunked persistent list. We
-are not paying that complexity before the benchmark asks for it.
+### Measured
+
+> Method: `apply()` compute only, in Node — **not** input→paint. 2000 iterations
+> per cell, warmed. Node v25.3.0, Windows 11, `packages/core/dist`. This is a
+> microbenchmark of one function, and it is not comparable to the latency
+> targets in PERFORMANCE.md, which measure a whole input task in a browser.
+
+| blocks | insert into **last** block | insert into **first** block |
+| --- | --- | --- |
+| 100 | 2.6 µs | 1.0 µs |
+| 1 000 | 7.9 µs | 1.3 µs |
+| 10 000 | 68 µs | 3.5 µs |
+| 50 000 | 377 µs | 97 µs |
+
+Two things this makes plain that the earlier "a few microseconds of `memcpy`"
+estimate hid:
+
+1. **The linear scan dominates, not the array copy.** The gap between the two
+   columns is the `findIndex` walk. Editing the end of a long document costs
+   far more than editing the start.
+2. **10K blocks is already ~68 µs**, roughly 40% of a 60fps frame budget spent
+   inside `apply` alone — well before the 50K this document previously treated
+   as the danger zone.
+
+An earlier version was ~2× worse again: `apply` ran the scan two to four times
+per operation (`findBlockIndex`, then `getTextBlock` scanning again). That is
+fixed; each operation now scans once.
+
+**Deferred, deliberately.** The remaining fix is a `Map<BlockId, index>` built
+alongside `blocks`, which would make lookup `O(1)` and leave only the `O(B)`
+reference copy. It is not built yet because it has a real cost — the map must be
+rebuilt on every structural change, and `Document` is currently plain
+serializable data with no derived state. Milestone 7 measures whether this shows
+up in the P99 of a realistic document; if it does, the map (and possibly a
+chunked persistent list) is the answer. Recording the ceiling now is the point —
+it should be a known limit, not a discovery.

@@ -1,0 +1,32 @@
+{
+  "name": "delete-coalescing",
+  "description": "Backspace walks BACKWARDS (each delete ends where the previous one started) and forward-delete REPEATS at one offset. Both merge into a single undo entry. Insert adjacency alone does not describe either, so a client implementing only the insert rule will make every backspace its own undo step.",
+  "given": {
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 0,
+      "blocks": [
+        { "id": "p1", "type": "paragraph", "spans": [{ "text": "abcdef", "marks": [] }] }
+      ]
+    }
+  },
+  "when": {
+    "operations": [
+      { "at": 0, "op": { "type": "DeleteText", "blockId": "p1", "offset": 5, "length": 1 } },
+      { "at": 50, "op": { "type": "DeleteText", "blockId": "p1", "offset": 4, "length": 1 } },
+      { "at": 100, "op": { "type": "DeleteText", "blockId": "p1", "offset": 3, "length": 1 } }
+    ]
+  },
+  "then": {
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 3,
+      "blocks": [
+        { "id": "p1", "type": "paragraph", "spans": [{ "text": "abc", "marks": [] }] }
+      ]
+    },
+    "undoEntryCount": 1
+  }
+}

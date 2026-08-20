@@ -1,0 +1,61 @@
+{
+  "name": "coalesced-inverse-ordering",
+  "description": "When operations coalesce, the entry's inverses are stored NEWEST FIRST, so undoing replays them in strict reverse order. Appending instead of prepending produces an undo that appears to work for single-character edits and corrupts multi-character ones. Undoing this three-insert entry must return the document exactly to its initial state.",
+  "given": {
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 0,
+      "blocks": [
+        {
+          "id": "p1",
+          "type": "paragraph",
+          "spans": [
+            { "text": "he", "marks": [] },
+            { "text": "llo", "marks": [{ "type": "bold" }] }
+          ]
+        }
+      ]
+    }
+  },
+  "when": {
+    "operations": [
+      { "at": 0, "op": { "type": "InsertText", "blockId": "p1", "offset": 2, "text": "X" } },
+      { "at": 50, "op": { "type": "InsertText", "blockId": "p1", "offset": 3, "text": "Y" } },
+      { "at": 100, "op": { "type": "InsertText", "blockId": "p1", "offset": 4, "text": "Z" } }
+    ]
+  },
+  "then": {
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 3,
+      "blocks": [
+        {
+          "id": "p1",
+          "type": "paragraph",
+          "spans": [
+            { "text": "heXYZ", "marks": [] },
+            { "text": "llo", "marks": [{ "type": "bold" }] }
+          ]
+        }
+      ]
+    },
+    "undoEntryCount": 1,
+    "afterUndoAll": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 6,
+      "blocks": [
+        {
+          "id": "p1",
+          "type": "paragraph",
+          "spans": [
+            { "text": "he", "marks": [] },
+            { "text": "llo", "marks": [{ "type": "bold" }] }
+          ]
+        }
+      ]
+    }
+  }
+}

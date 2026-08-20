@@ -58,25 +58,23 @@ implementation detail.** If a concern's divergence would produce a different
 
 `packages/core/fixtures/` — plain JSON, no TS:
 
-```
-document/round-trip.json            serialize → deserialize identity
-operations/insert-text.json         (doc, ops) → expected doc
-operations/split-merge.json
-operations/marks-overlap.json       overlapping bold+italic normalization
-operations/inverse.json             each op → its exact inverse
-history/coalescing.json             300ms window boundary cases
-policy/validation.json              (doc, policy) → expected violations
-intent/derivation.json              doc → expected ContributionIntent
-sync/state-machine.json             (state, event) → expected state
-media/upload-fsm.json               (state, event) → expected state
-```
+Each is `{ name, description, given, when, then }`. The TS suite has a generic
+runner. A Swift client writes a ~50-line `XCTest` runner over the same files;
+Kotlin the same. **The fixtures are the contract**; prose in this file is the
+explanation.
 
-Each is `{ name, given, when, then }`. The TS suite has a generic runner. A
-Swift client writes a ~50-line `XCTest` runner over the same files; Kotlin the
-same. **The fixtures are the contract**; prose in this file is the explanation.
+The authoritative list of what exists — and what is still to write — lives in
+[`packages/core/fixtures/README.md`](../packages/core/fixtures/README.md), so
+there is one place to keep current rather than two. The format is specified in
+[DOCUMENT-MODEL.md](./DOCUMENT-MODEL.md).
 
-When a platform must diverge, the fixture gets an explicit `platformOverrides`
-key — divergence becomes a recorded decision rather than a silent drift.
+`policy/`, `intent/`, `sync/`, and `media/` fixtures land with the milestones
+that implement those contracts (10, 10, 9, and 11 respectively).
+
+When a platform must diverge, the fixture would carry an explicit
+`platformOverrides` key so divergence becomes a recorded decision rather than
+silent drift. **Not implemented yet** — the runner currently fails any fixture
+carrying one, rather than ignoring it and appearing to pass.
 
 ## Suggested native shape
 

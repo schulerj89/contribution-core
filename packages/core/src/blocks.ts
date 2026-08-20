@@ -11,7 +11,7 @@ import type { Block, ContributionDocument, Position, Span, TextBlock } from './d
 import { isTextBlock } from './document.js';
 import type { BlockId } from './ids.js';
 import { OperationError } from './errors.js';
-import { spansLength, spansText } from './spans.js';
+import { normalizeSpans, spansLength, spansText } from './spans.js';
 
 /** Media blocks hold no text, so their only valid offset is 0. */
 export function blockSpans(block: Block): readonly Span[] {
@@ -49,15 +49,38 @@ export function getBlock(doc: ContributionDocument, blockId: BlockId): Block {
 }
 
 export function getTextBlock(doc: ContributionDocument, blockId: BlockId): TextBlock {
-  const block = getBlock(doc, blockId);
+  return asTextBlock(getBlock(doc, blockId));
+}
+
+/**
+ * Narrow an already-located block.
+ *
+ * Separate from `getTextBlock` so callers that have already paid for
+ * `findBlockIndex` do not pay for a second linear scan. Block lookup is
+ * `O(blocks)` (see the cost model in docs/HOT-PATH.md) and `apply` used to run
+ * it two to four times per operation.
+ */
+export function asTextBlock(block: Block): TextBlock {
   if (!isTextBlock(block)) {
     throw new OperationError(
       'BLOCK_TYPE_MISMATCH',
-      `block "${blockId}" is a ${block.type} block and holds no text`,
-      { blockId, blockType: block.type },
+      `block "${block.id}" is a ${block.type} block and holds no text`,
+      { blockId: block.id, blockType: block.type },
     );
   }
   return block;
+}
+
+/**
+ * Put a block into canonical form.
+ *
+ * Applied to blocks arriving from outside — `InsertBlock`, `createDocument` —
+ * so that externally-built blocks match what `apply` produces. Without it, a
+ * document built by hand fails the documented `deserialize(serialize(d)) ≡ d`
+ * property.
+ */
+export function normalizeBlock(block: Block): Block {
+  return isTextBlock(block) ? withSpans(block, normalizeSpans(block.spans)) : block;
 }
 
 export function assertOffsetInBlock(block: Block, offset: number): void {

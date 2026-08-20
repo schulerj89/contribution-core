@@ -187,7 +187,9 @@ Three decisions worth defending:
 - **Flat block list, not a nested tree.** Reddit-style contributions are a
   sequence of blocks; nesting buys expressiveness we do not need and costs a
   tree walk on every position resolution. A block list makes "find the block for
-  this position" an `O(1)` map lookup.
+  this position" a flat `O(blocks)` scan — see the measured cost model in
+  [HOT-PATH.md](./HOT-PATH.md), and the index-map option deferred until
+  Milestone 7 says it is needed.
 - **Block-local offsets.** A document-global character offset would make every
   keystroke in a 100K-char document an `O(n)` rescan to locate the block. Local
   offsets keep the cost proportional to the *edited block*, which is what the

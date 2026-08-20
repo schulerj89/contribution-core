@@ -31,6 +31,17 @@ import { bid, did, structurallyEqual } from './testing/support.js';
 
 const startDoc = () => createDocument(did('d'), [createParagraph(bid('p1'))]);
 
+/**
+ * A stand-in inverse for tests that only exercise `decideCoalesce`.
+ *
+ * Its contents are irrelevant to those assertions, but it must be NON-EMPTY:
+ * `recordOperation` deliberately ignores operations with an empty inverse,
+ * since those changed nothing (see the no-op guard tests below).
+ */
+const SOME_INVERSE: Operation[] = [
+  { type: 'DeleteText', blockId: bid('p1'), offset: 0, length: 1 },
+];
+
 /** Types `text` one character at a time, `gap` ms apart. */
 function type(
   doc: ContributionDocument,
@@ -77,7 +88,7 @@ describe('coalescing', () => {
 
   it('treats the window as inclusive at exactly COALESCE_WINDOW_MS', () => {
     const op: Operation = { type: 'InsertText', blockId: bid('p1'), offset: 0, text: 'a' };
-    const state = recordOperation(emptyHistory, op, [], 0);
+    const state = recordOperation(emptyHistory, op, SOME_INVERSE, 0);
 
     const atBoundary: Operation = {
       type: 'InsertText',
@@ -102,41 +113,41 @@ describe('coalescing', () => {
 
     let state = recordOperation(emptyHistory, a, apply(doc, a).inverse, 0);
     expect(decideCoalesce(state, b, 10)).toEqual({ merge: false, reason: 'different-block' });
-    state = recordOperation(state, b, [], 10);
+    state = recordOperation(state, b, SOME_INVERSE, 10);
     expect(undoEntryCount(state)).toBe(2);
   });
 
   it('does not merge an insert with a delete', () => {
     const op: Operation = { type: 'InsertText', blockId: bid('p1'), offset: 0, text: 'a' };
-    const state = recordOperation(emptyHistory, op, [], 0);
+    const state = recordOperation(emptyHistory, op, SOME_INVERSE, 0);
     const del: Operation = { type: 'DeleteText', blockId: bid('p1'), offset: 0, length: 1 };
     expect(decideCoalesce(state, del, 10)).toEqual({ merge: false, reason: 'different-kind' });
   });
 
   it('does not merge non-adjacent inserts', () => {
     const op: Operation = { type: 'InsertText', blockId: bid('p1'), offset: 0, text: 'ab' };
-    const state = recordOperation(emptyHistory, op, [], 0);
+    const state = recordOperation(emptyHistory, op, SOME_INVERSE, 0);
     const jumped: Operation = { type: 'InsertText', blockId: bid('p1'), offset: 7, text: 'c' };
     expect(decideCoalesce(state, jumped, 10)).toEqual({ merge: false, reason: 'not-adjacent' });
   });
 
   it('merges backspaces, which walk backwards', () => {
     const first: Operation = { type: 'DeleteText', blockId: bid('p1'), offset: 4, length: 1 };
-    const state = recordOperation(emptyHistory, first, [], 0);
+    const state = recordOperation(emptyHistory, first, SOME_INVERSE, 0);
     const second: Operation = { type: 'DeleteText', blockId: bid('p1'), offset: 3, length: 1 };
     expect(decideCoalesce(state, second, 10)).toEqual({ merge: true, reason: 'merged' });
   });
 
   it('merges forward-deletes, which repeat at one offset', () => {
     const first: Operation = { type: 'DeleteText', blockId: bid('p1'), offset: 2, length: 1 };
-    const state = recordOperation(emptyHistory, first, [], 0);
+    const state = recordOperation(emptyHistory, first, SOME_INVERSE, 0);
     const second: Operation = { type: 'DeleteText', blockId: bid('p1'), offset: 2, length: 1 };
     expect(decideCoalesce(state, second, 10)).toEqual({ merge: true, reason: 'merged' });
   });
 
   it('never merges structural operations', () => {
     const op: Operation = { type: 'InsertText', blockId: bid('p1'), offset: 0, text: 'a' };
-    const state = recordOperation(emptyHistory, op, [], 0);
+    const state = recordOperation(emptyHistory, op, SOME_INVERSE, 0);
     const split: Operation = {
       type: 'SplitBlock',
       blockId: bid('p1'),
@@ -154,6 +165,47 @@ describe('coalescing', () => {
 
     const op: Operation = { type: 'InsertText', blockId: bid('p1'), offset: 2, text: 'c' };
     expect(decideCoalesce(committed, op, 20)).toEqual({ merge: false, reason: 'no-pending' });
+  });
+});
+
+describe('no-op guard', () => {
+  // Regression: an operation that changes nothing used to clear the redo stack
+  // and open an undo entry that replayed zero operations. Clicking Bold on an
+  // already-bold selection is an ordinary interaction, so this was reachable
+  // in normal use.
+
+  it('an operation with an empty inverse is not recorded at all', () => {
+    const typed = type(startDoc(), emptyHistory, 'hi', 10);
+    const noop: Operation = { type: 'InsertText', blockId: bid('p1'), offset: 0, text: '' };
+    expect(recordOperation(typed.history, noop, [], 999)).toBe(typed.history);
+  });
+
+  it('does not destroy a live redo branch', () => {
+    const typed = type(startDoc(), emptyHistory, 'hi', 10);
+    const undone = undo(typed.doc, typed.history)!;
+    expect(canRedo(undone.history)).toBe(true);
+
+    // Bold a selection that is already bold: apply succeeds, inverse is empty.
+    const doc = createDocument(did('d'), [
+      { id: bid('p1'), type: 'paragraph', spans: [{ text: 'ab', marks: [{ type: 'bold' }] }] },
+    ]);
+    const alreadyBold: Operation = {
+      type: 'AddMark',
+      range: { start: { blockId: bid('p1'), offset: 0 }, end: { blockId: bid('p1'), offset: 2 } },
+      mark: { type: 'bold' },
+    };
+    expect(apply(doc, alreadyBold).inverse).toEqual([]);
+
+    const after = recordOperation(undone.history, alreadyBold, [], 999);
+    expect(canRedo(after)).toBe(true);
+    expect(redo(undone.doc, after)).not.toBeNull();
+  });
+
+  it('does not create an undo step that visibly does nothing', () => {
+    const typed = type(startDoc(), emptyHistory, 'hi', 10);
+    const before = undoEntryCount(typed.history);
+    const noop: Operation = { type: 'DeleteText', blockId: bid('p1'), offset: 0, length: 0 };
+    expect(undoEntryCount(recordOperation(typed.history, noop, [], 999))).toBe(before);
   });
 });
 

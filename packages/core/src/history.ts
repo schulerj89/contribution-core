@@ -12,7 +12,6 @@
 
 import type { Operation } from './operations.js';
 import type { ContributionDocument } from './document.js';
-import type { BlockId } from './ids.js';
 import { apply } from './apply.js';
 
 /**
@@ -33,8 +32,6 @@ export interface HistoryEntry {
   /** Already in undo order — apply front to back to revert the entry. */
   readonly inverses: readonly Operation[];
   readonly timestamp: number;
-  /** Set while every operation targets one block; enables adjacency coalescing. */
-  readonly blockId?: BlockId;
 }
 
 export interface HistoryState {
@@ -49,13 +46,6 @@ export const emptyHistory: HistoryState = {
   redoStack: [],
   pending: null,
 };
-
-export type HistoryBoundaryCause =
-  | 'selection-moved'
-  | 'blur'
-  | 'block-structure-changed'
-  | 'explicit-commit'
-  | 'remote-operation';
 
 export type CoalesceReason =
   | 'merged'
@@ -131,6 +121,18 @@ export function recordOperation(
   inverses: readonly Operation[],
   timestamp: number,
 ): HistoryState {
+  // An empty inverse means the operation changed nothing — an empty InsertText,
+  // a zero-length DeleteText, or bolding a selection that is already bold.
+  // Recording it would be actively harmful in two ways: it clears the redo
+  // stack, destroying a live redo branch after an operation the user cannot
+  // see; and it opens an undo entry that replays zero operations, so the next
+  // Ctrl+Z visibly does nothing. Clicking Bold with a collapsed caret is an
+  // entirely ordinary interaction, so this is reachable in normal use.
+  //
+  // `apply` still advances `version` for these, which is correct and separate:
+  // version counts operations, history counts user-visible changes.
+  if (inverses.length === 0) return state;
+
   const decision = decideCoalesce(state, op, timestamp);
 
   if (decision.merge && state.pending) {
@@ -144,13 +146,11 @@ export function recordOperation(
         // operation before the ones underneath it.
         inverses: [...inverses, ...pending.inverses],
         timestamp,
-        ...(pending.blockId !== undefined ? { blockId: pending.blockId } : {}),
       },
     };
   }
 
   const committed = state.pending ? [...state.undoStack, state.pending] : state.undoStack;
-  const blockId = blockIdOf(op);
 
   return {
     undoStack: committed,
@@ -160,7 +160,6 @@ export function recordOperation(
       operations: [op],
       inverses: [...inverses],
       timestamp,
-      ...(blockId !== undefined ? { blockId } : {}),
     },
   };
 }
@@ -244,15 +243,3 @@ export function undoEntryCount(state: HistoryState): number {
   return state.undoStack.length + (state.pending ? 1 : 0);
 }
 
-function blockIdOf(op: Operation): BlockId | undefined {
-  switch (op.type) {
-    case 'InsertText':
-    case 'DeleteText':
-    case 'SplitBlock':
-    case 'SetBlockType':
-    case 'RemoveBlock':
-      return op.blockId;
-    default:
-      return undefined;
-  }
-}

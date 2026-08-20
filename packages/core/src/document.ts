@@ -28,11 +28,14 @@ export type Mark =
 /**
  * A run of text sharing identical marks.
  *
- * Invariant (normalized form): adjacent spans never carry equal mark sets, and
- * no span is empty unless it is the only span in the block. `apply()` restores
- * this invariant after every mutation so that two documents which look the same
- * are structurally equal — otherwise conformance fixtures across platforms
- * could not compare by deep equality.
+ * Invariant (normalized form): adjacent spans never carry equal mark sets, no
+ * span is empty, and each span carries at most one mark per type in canonical
+ * order (bold, italic, link). An empty block is therefore `spans: []`, not a
+ * single empty span.
+ *
+ * `apply()` restores this invariant after every mutation so that two documents
+ * which look the same are structurally equal — otherwise conformance fixtures
+ * across platforms could not compare by deep equality.
  */
 export interface Span {
   readonly text: string;

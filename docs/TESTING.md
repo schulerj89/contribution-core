@@ -116,5 +116,6 @@ pnpm run check:boundaries   dependency-direction enforcement
 pnpm run lint
 pnpm e2e               Playwright
 pnpm bench             benchmark harness → bench/results/
-pnpm run verify        all of the above (CI entry point)
+pnpm run verify        boundaries + typecheck + lint + test (CI entry point)
+                       does NOT run e2e or bench
 ```

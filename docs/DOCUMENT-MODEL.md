@@ -8,8 +8,9 @@ identically on Web, iOS, and Android — see [CROSS-PLATFORM.md](./CROSS-PLATFOR
 ```ts
 Document = {
   id: DocumentId
+  schemaVersion: number  // required; deserialize refuses anything else
   blocks: Block[]        // flat, ordered
-  version: number        // increments once per applied operation
+  version: number        // non-negative integer; +1 per applied operation
 }
 
 Block =
@@ -28,8 +29,10 @@ Selection = { anchor: Position, focus: Position }
 
 A contribution is a sequence of blocks. Nesting (lists in quotes in lists) buys
 expressiveness the product does not need and costs a tree walk on every position
-resolution and every render diff. A flat list makes block lookup an `O(1)` map
-hit and makes the DOM patch a keyed list diff — the simplest correct thing.
+resolution and every render diff. A flat list makes block lookup a single linear
+scan and makes the DOM patch a keyed list diff — the simplest correct thing.
+(Lookup is `O(blocks)`, not `O(1)`; see [HOT-PATH.md](./HOT-PATH.md) for the
+measured cost and the deferred index-map option.)
 
 If nesting is needed later, the migration is a `parentId` on `Block`, which is
 additive to the wire format. That path is left open deliberately.
@@ -145,12 +148,28 @@ entries and their inverses.
 
 - same `blockId`
 - both are `InsertText` (or both `DeleteText`) — never mixed
-- adjacent: next offset equals previous `offset + text.length`
-- within a **300 ms** window of the previous edit
+- within a **300 ms** window **of the previous operation**, not of the entry's
+  start, so continuous typing stays one entry indefinitely
+- adjacent, where adjacency differs by operation kind:
+
+  | Kind | Rule | Why |
+  | --- | --- | --- |
+  | `InsertText` | `next.offset === prev.offset + prev.text.length` | typing moves forward |
+  | `DeleteText` (backspace) | `next.offset + next.length === prev.offset` | backspace walks backwards |
+  | `DeleteText` (forward-delete) | `next.offset === prev.offset` | text is pulled leftwards into a fixed caret |
 
 Any other operation, a selection change to a different block, or a blur closes
 the current entry. The result is that undo removes a word, not a letter, which
 is what users expect.
+
+**Operations that change nothing are not recorded.** An empty `InsertText`, a
+zero-length `DeleteText`, or an `AddMark` over an already-marked range returns
+an empty inverse. Such an operation still advances `version` — version counts
+operations, and the sync layer's conflict arithmetic depends on that — but it
+must **not** create an undo entry. Recording one would clear the redo stack
+after an action the user cannot see, and add an undo step that visibly does
+nothing. Clicking **Bold** with a collapsed caret is an ordinary way to reach
+this.
 
 These exact rules are part of the cross-platform contract — a Swift client that
 coalesces on a 500ms window produces a visibly different product — so they are
@@ -170,18 +189,39 @@ conformance from each needing their own encoding.
 
 ## Conformance fixtures
 
-`packages/core/fixtures/*.json`:
+`packages/core/fixtures/**/*.json`:
 
 ```json
 {
-  "name": "insert-text-coalesces-within-window",
-  "initial": { "...Document..." },
-  "operations": [ { "...Operation..." } ],
-  "expected": { "...Document..." },
-  "expectedUndoEntries": 1
+  "name": "coalescing-window",
+  "description": "why this case exists",
+  "given": { "document": { "...Document..." } },
+  "when":  { "operations": [ { "at": 0, "op": { "...Operation..." } } ] },
+  "then":  {
+    "document": { "...Document..." },
+    "inverse": [ { "...Operation..." } ],
+    "undoEntryCount": 2,
+    "afterUndoAll": { "...Document..." },
+    "throws": "OFFSET_OUT_OF_RANGE"
+  }
 }
 ```
 
+Every `then` key is optional; `throws` is mutually exclusive with the rest.
+`at` is a timestamp in milliseconds, which is what makes coalescing boundaries
+testable without a clock.
+
+Two rules that keep the suite honest, both enforced by the runner:
+
+- **Expectations must already be canonical.** The runner deserializes
+  `then.document`, which normalizes it — so without a check, a fixture could
+  state `[{"he"},{"llo"}]` where the answer is `[{"hello"}]`, pass here, and
+  fail a native runner that compares raw JSON.
+- **Unknown `then` keys fail.** A fixture asserting something the runner does
+  not implement would otherwise pass by doing nothing, which is the worst
+  outcome available for a contract suite.
+
 The TS suite runs these. A Swift or Kotlin implementation runs the same files.
 Divergence shows up as a failing test in the client that drifted — not as a
-support ticket.
+support ticket. Current coverage is listed in
+`packages/core/fixtures/README.md`.

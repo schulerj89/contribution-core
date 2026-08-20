@@ -6,7 +6,13 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { deserialize, deserializeFromString, serialize, serializeToString } from './serialize.js';
+import {
+  deserialize,
+  deserializeFromString,
+  deserializeOperation,
+  serialize,
+  serializeToString,
+} from './serialize.js';
 import { SchemaError } from './errors.js';
 import { createDocument, createHeading, createMediaBlock, createParagraph } from './factory.js';
 import { bid, did, mid } from './testing/support.js';
@@ -155,5 +161,159 @@ describe('rejection', () => {
     expect(() => deserializeFromString('{ not json')).toThrowError(
       expect.objectContaining({ code: 'MALFORMED_DOCUMENT' }),
     );
+  });
+
+  it('constrains version to a non-negative integer', () => {
+    // version is the basis for sync conflict detection; a fractional or
+    // negative version makes that arithmetic meaningless.
+    for (const version of [-5, 1.5, Number.NaN]) {
+      expect(() => deserialize({ ...base, version })).toThrowError(SchemaError);
+    }
+  });
+
+  it('refuses empty identifiers', () => {
+    expect(() => deserialize({ ...base, id: '' })).toThrowError(SchemaError);
+    expect(() =>
+      deserialize({ ...base, blocks: [{ id: '', type: 'paragraph', spans: [] }] }),
+    ).toThrowError(SchemaError);
+    expect(() =>
+      deserialize({ ...base, blocks: [{ id: 'm1', type: 'media', mediaId: '' }] }),
+    ).toThrowError(SchemaError);
+  });
+
+  it('refuses two marks of the same type on one span', () => {
+    // normalizeMarks would silently keep the LAST — an arbitrary tie-break a
+    // native client is equally likely to resolve as first-wins, producing two
+    // clients that render different links for identical wire bytes.
+    expect(() =>
+      deserialize({
+        ...base,
+        blocks: [
+          {
+            id: 'p1',
+            type: 'paragraph',
+            spans: [
+              {
+                text: 'a',
+                marks: [
+                  { type: 'link', href: 'https://one.example' },
+                  { type: 'link', href: 'https://two.example' },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    ).toThrowError(expect.objectContaining({ code: 'MALFORMED_DOCUMENT' }));
+  });
+
+  it('refuses link hrefs with a dangerous scheme', () => {
+    const withHref = (href: string) => ({
+      ...base,
+      blocks: [
+        { id: 'p1', type: 'paragraph', spans: [{ text: 'a', marks: [{ type: 'link', href }] }] },
+      ],
+    });
+
+    for (const href of ['javascript:alert(1)', 'JavaScript:alert(1)', 'data:text/html,<x>']) {
+      expect(() => deserialize(withHref(href)), href).toThrowError(SchemaError);
+    }
+    // Relative and allowlisted-scheme hrefs stay valid.
+    for (const href of ['https://ok.example', 'http://ok.example', 'mailto:a@b.example', '/relative']) {
+      expect(() => deserialize(withHref(href)), href).not.toThrow();
+    }
+  });
+});
+
+describe('deserializeOperation', () => {
+  it('accepts a well-formed operation and preserves optional marks', () => {
+    expect(
+      deserializeOperation({
+        type: 'InsertText',
+        blockId: 'p1',
+        offset: 0,
+        text: 'hi',
+        marks: [{ type: 'bold' }],
+      }),
+    ).toEqual({
+      type: 'InsertText',
+      blockId: 'p1',
+      offset: 0,
+      text: 'hi',
+      marks: [{ type: 'bold' }],
+    });
+  });
+
+  it('keeps an omitted marks field absent rather than materializing it', () => {
+    const op = deserializeOperation({ type: 'InsertText', blockId: 'p1', offset: 0, text: 'hi' });
+    expect('marks' in op).toBe(false);
+  });
+
+  it('allows an empty text insert, which is a legal no-op', () => {
+    expect(() =>
+      deserializeOperation({ type: 'InsertText', blockId: 'p1', offset: 0, text: '' }),
+    ).not.toThrow();
+  });
+
+  it('refuses a non-string text — the case that corrupted the document', () => {
+    // `op.text.length` on a number is undefined, so the zero-length guard in
+    // apply() does not fire and a span with numeric text enters the document.
+    expect(() =>
+      deserializeOperation({ type: 'InsertText', blockId: 'p1', offset: 0, text: 42 }),
+    ).toThrowError(expect.objectContaining({ code: 'MALFORMED_OPERATION' }));
+  });
+
+  it('refuses a non-integer offset', () => {
+    expect(() =>
+      deserializeOperation({ type: 'InsertText', blockId: 'p1', offset: '3', text: 'a' }),
+    ).toThrowError(SchemaError);
+    expect(() =>
+      deserializeOperation({ type: 'DeleteText', blockId: 'p1', offset: -1, length: 1 }),
+    ).toThrowError(SchemaError);
+  });
+
+  it('refuses an unknown operation type', () => {
+    expect(() => deserializeOperation({ type: 'Frobnicate' })).toThrowError(
+      expect.objectContaining({ code: 'MALFORMED_OPERATION' }),
+    );
+  });
+
+  it('requires a level on a heading SetBlockType and rejects out-of-range levels', () => {
+    expect(() =>
+      deserializeOperation({ type: 'SetBlockType', blockId: 'p1', blockType: 'heading' }),
+    ).toThrowError(SchemaError);
+    expect(() =>
+      deserializeOperation({ type: 'SetBlockType', blockId: 'p1', blockType: 'heading', level: 7 }),
+    ).toThrowError(SchemaError);
+    expect(() =>
+      deserializeOperation({ type: 'SetBlockType', blockId: 'p1', blockType: 'paragraph' }),
+    ).not.toThrow();
+  });
+
+  it('validates nested ranges and marks', () => {
+    expect(() =>
+      deserializeOperation({
+        type: 'AddMark',
+        range: { start: { blockId: 'p1', offset: 0 }, end: { blockId: 'p1' } },
+        mark: { type: 'bold' },
+      }),
+    ).toThrowError(SchemaError);
+    expect(() =>
+      deserializeOperation({
+        type: 'RemoveMark',
+        range: { start: { blockId: 'p1', offset: 0 }, end: { blockId: 'p1', offset: 1 } },
+        markType: 'strike',
+      }),
+    ).toThrowError(expect.objectContaining({ code: 'MALFORMED_OPERATION' }));
+  });
+
+  it('validates the block payload of InsertBlock', () => {
+    expect(() =>
+      deserializeOperation({
+        type: 'InsertBlock',
+        atIndex: 0,
+        block: { id: 'h1', type: 'heading', level: 9, spans: [] },
+      }),
+    ).toThrowError(SchemaError);
   });
 });

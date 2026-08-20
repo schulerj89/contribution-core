@@ -51,10 +51,17 @@ describe('apply — purity', () => {
   it('never mutates the input document', () => {
     fc.assert(
       fc.property(arbDocAndOp, ({ doc, op }) => {
+        // Two independent detectors, because each misses what the other catches.
+        //
+        // The freeze alone is not enough: `.not.toThrow(TypeError)` also passes
+        // when apply throws an OperationError, and it cannot see a mutation on
+        // a path the generator never reaches. The snapshot comparison catches
+        // any observable change regardless of how it happened.
+        const before = JSON.stringify(doc);
         deepFreeze(doc);
         deepFreeze(op);
-        // Throws TypeError in strict mode if apply writes through any reference.
         expect(() => apply(doc, op)).not.toThrow(TypeError);
+        expect(JSON.stringify(doc)).toBe(before);
       }),
       { numRuns: 400 },
     );

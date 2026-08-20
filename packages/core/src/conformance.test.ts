@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 
 import { apply } from './apply.js';
 import { deserialize, serialize } from './serialize.js';
-import { emptyHistory, recordOperation, undoEntryCount } from './history.js';
+import { emptyHistory, recordOperation, undo, undoEntryCount } from './history.js';
 import { OperationError } from './errors.js';
 import type { ContributionDocument } from './document.js';
 import type { Operation } from './operations.js';
@@ -35,8 +35,16 @@ interface Fixture {
     readonly inverse?: readonly Operation[];
     readonly undoEntryCount?: number;
     readonly throws?: string;
+    /** Document after undoing every entry — pins inverse replay order. */
+    readonly afterUndoAll?: unknown;
   };
+  /** Recorded, intentional divergence. Unknown platforms are ignored. */
+  readonly platformOverrides?: Record<string, { then?: Fixture['then']; reason: string }>;
 }
+
+/** Assertions this runner understands. A fixture using anything else is a bug,
+ *  not a silently-skipped case — see the unknown-key check below. */
+const KNOWN_THEN_KEYS = ['document', 'inverse', 'undoEntryCount', 'throws', 'afterUndoAll'];
 
 function loadFixtures(dir: string): { path: string; fixture: Fixture }[] {
   const out: { path: string; fixture: Fixture }[] = [];
@@ -85,7 +93,18 @@ describe('conformance fixtures', () => {
     const result = runOperations(initial, fixture.when.operations);
 
     if (fixture.then.document !== undefined) {
-      expect(result.doc).toEqual(deserialize(fixture.then.document));
+      const expected = deserialize(fixture.then.document);
+
+      // The expectation must ALREADY be in canonical form. `deserialize`
+      // normalizes, so without this a fixture could state a non-canonical
+      // expectation ([{"he"},{"llo"}] for [{"hello"}]) and pass here while
+      // failing a native runner that compares raw JSON.
+      expect(
+        serialize(expected),
+        `${path}: then.document is not in canonical form`,
+      ).toEqual(fixture.then.document);
+
+      expect(result.doc).toEqual(expected);
     }
 
     if (fixture.then.inverse !== undefined) {
@@ -96,11 +115,39 @@ describe('conformance fixtures', () => {
       expect(undoEntryCount(result.history)).toBe(fixture.then.undoEntryCount);
     }
 
+    if (fixture.then.afterUndoAll !== undefined) {
+      expect(undoAll(result.doc, result.history)).toEqual(
+        deserialize(fixture.then.afterUndoAll),
+      );
+    }
+
     // Asserted for every fixture, not just the round-trip one: any document a
     // fixture produces must survive the wire format.
     expect(deserialize(serialize(result.doc))).toEqual(result.doc);
   });
+
+  it('uses only assertions the runner implements', () => {
+    // A fixture asserting something unsupported would otherwise pass by doing
+    // nothing — the worst possible outcome for a contract suite.
+    for (const { path, fixture } of fixtures) {
+      for (const key of Object.keys(fixture.then)) {
+        expect(KNOWN_THEN_KEYS, `${path}: unknown assertion "then.${key}"`).toContain(key);
+      }
+      expect(fixture.platformOverrides, `${path}: platformOverrides is not implemented`).toBeUndefined();
+    }
+  });
 });
+
+function undoAll(doc: ContributionDocument, history: HistoryState): ContributionDocument {
+  let current = doc;
+  let state = history;
+  for (;;) {
+    const result = undo(current, state);
+    if (!result) return current;
+    current = result.doc;
+    state = result.history;
+  }
+}
 
 function runOperations(
   initial: ContributionDocument,

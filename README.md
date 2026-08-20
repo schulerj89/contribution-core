@@ -7,8 +7,9 @@ an editor.
 > **Milestone 2 of 13.** The architecture plan, the workspace structure, and the
 > pure TypeScript core are in place: the document model, the nine operations
 > with their inverses, undo/redo with coalescing, and serialization — covered by
-> 90 tests including property-based invariants and cross-platform conformance
-> fixtures. The editor, persistence, sync, media, and measurement layers land in
+> 129 tests including property-based invariants and 15 cross-platform
+> conformance fixtures. The editor, persistence, sync, media, and measurement
+> layers land in
 > the milestones that follow. **No performance numbers have been measured yet** —
 > every figure in the docs is a target, and targets are labelled as such.
 

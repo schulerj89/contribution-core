@@ -1,0 +1,37 @@
+{
+  "name": "mark-inheritance-at-offset-zero",
+  "description": "Boundary offsets resolve LEFT — except at offset 0, where there is no preceding span, so inheritance necessarily resolves RIGHT. Typing at the start of a bold paragraph continues bold. A client implementing 'no preceding span means no marks' diverges on an ordinary user action.",
+  "given": {
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 0,
+      "blocks": [
+        {
+          "id": "p1",
+          "type": "paragraph",
+          "spans": [{ "text": "bold", "marks": [{ "type": "bold" }] }]
+        }
+      ]
+    }
+  },
+  "when": {
+    "operations": [
+      { "at": 0, "op": { "type": "InsertText", "blockId": "p1", "offset": 0, "text": "X" } }
+    ]
+  },
+  "then": {
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 1,
+      "blocks": [
+        {
+          "id": "p1",
+          "type": "paragraph",
+          "spans": [{ "text": "Xbold", "marks": [{ "type": "bold" }] }]
+        }
+      ]
+    }
+  }
+}
