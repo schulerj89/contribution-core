@@ -1,0 +1,47 @@
+{
+  "name": "derivation",
+  "description": "Intent derivation is pure and deterministic. Topic terms are ranked by frequency with an alphabetical tie-break, so a platform whose map iteration order differs still produces the same list. Stop words and terms shorter than 3 characters are dropped. formatsUsed is in a fixed order, not discovery order, and covers CONTRIBUTION formats only — a heading is a block type, not a format, so a document with a heading and no link reports [\"text\"]. The title contributes to topic terms but the summary is body text only. contentHash is FNV-1a over the fields above joined by U+001F; the value is pinned here so a Swift or Kotlin implementation can verify its own hash rather than trusting it.",
+  "given": {
+    "draftId": "draft-fixture",
+    "title": "Kayaking the river",
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 3,
+      "blocks": [
+        {
+          "id": "h1",
+          "type": "heading",
+          "level": 2,
+          "spans": [{ "text": "River report", "marks": [] }]
+        },
+        {
+          "id": "p1",
+          "type": "paragraph",
+          "spans": [
+            { "text": "The river was fast. A kayak is not a boat, and the river ", "marks": [] },
+            { "text": "moved", "marks": [{ "type": "bold" }] },
+            {
+              "text": " us",
+              "marks": [{ "type": "link", "href": "https://example.com/river" }]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "when": { "operations": [] },
+  "then": {
+    "intent": {
+      "draftId": "draft-fixture",
+      "title": "Kayaking the river",
+      "textSummary": "River report\nThe river was fast. A kayak is not a boat, and the river moved us",
+      "topicTerms": ["river", "boat", "fast", "kayak", "kayaking", "moved", "report"],
+      "formatsUsed": ["text", "link"],
+      "hasMedia": false,
+      "charCount": 77,
+      "blockCount": 2,
+      "contentHash": "102f25b5"
+    }
+  }
+}

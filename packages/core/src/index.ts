@@ -27,6 +27,8 @@ export * from './history.js';
 export * from './formats.js';
 export * from './policy.js';
 export * from './intent.js';
+export * from './intent-derive.js';
+export * from './policy-validate.js';
 export * from './subscriptions.js';
 export * from './draft.js';
 export * from './sync-machine.js';

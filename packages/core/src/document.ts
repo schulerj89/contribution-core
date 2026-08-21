@@ -46,7 +46,7 @@ export interface Span {
 // Blocks
 // ---------------------------------------------------------------------------
 
-export type BlockType = 'paragraph' | 'heading' | 'media';
+export type BlockType = 'paragraph' | 'heading' | 'media' | 'poll';
 
 export type HeadingLevel = 1 | 2 | 3;
 
@@ -76,7 +76,24 @@ export interface MediaBlock {
   readonly caption?: string;
 }
 
-export type Block = ParagraphBlock | HeadingBlock | MediaBlock;
+/**
+ * A poll. Added in Milestone 10 to TEST the format-extension claim rather than
+ * assert it — see docs/TRADEOFFS.md §17 for what the diff actually cost.
+ *
+ * Options are plain strings, not spans: a poll option is not rich text, and
+ * modelling it as spans would drag the whole selection and mark machinery into
+ * a surface that has no caret.
+ */
+export interface PollBlock {
+  readonly id: BlockId;
+  readonly type: 'poll';
+  readonly question: string;
+  readonly options: readonly string[];
+  /** Hours until the poll closes. Absent means "no deadline". */
+  readonly durationHours?: number;
+}
+
+export type Block = ParagraphBlock | HeadingBlock | MediaBlock | PollBlock;
 
 /** Blocks that contain editable text. Media blocks do not. */
 export type TextBlock = ParagraphBlock | HeadingBlock;

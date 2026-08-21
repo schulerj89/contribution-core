@@ -64,48 +64,6 @@ export interface RecommendationProvider {
 // Scheduling
 // ---------------------------------------------------------------------------
 
-/** Inactivity required before recomputing intent. Long enough not to fire
- *  mid-word, short enough to feel responsive when the user pauses. */
-export const RECOMMENDATION_DEBOUNCE_MS = 400;
-
-/**
- * Layered guards, each against the same mistake:
- *   debounce   — do not recompute mid-word
- *   idle       — do not compete with a frame
- *   hash check — do not re-query when nothing meaningful changed
- *   abort      — do not let a stale response win a race
- */
-export interface RecommendationScheduler {
-  /** Called post-paint on document change. Never inside the input task. */
-  notifyDocumentChanged(): void;
-  subscribe(listener: (state: RecommendationState) => void): () => void;
-  /** User picked a community; loads and caches its policy. */
-  selectCommunity(communityId: CommunityId): Promise<void>;
-  dispose(): void;
-}
-
-export interface RecommendationState {
-  readonly status: 'idle' | 'pending' | 'ready' | 'error';
-  /** Retained while `pending` and on `error`, so the panel never blanks out. */
-  readonly candidates: readonly CommunityCandidate[];
-  readonly selected: CommunityCandidate | null;
-  readonly lastUpdatedAt: number | null;
-  readonly error: string | null;
-  /** True when results predate the current document. Shown, not hidden. */
-  readonly stale: boolean;
-}
-
-// ---------------------------------------------------------------------------
-// Failure Lab
-// ---------------------------------------------------------------------------
-
-/**
- * The mock provider is deterministic and seeded: a demo that depends on a live
- * ranking model is a demo that fails on stage, and tests need to assert exact
- * candidate ordering.
- */
-export interface RecommendationFailureProfile {
-  readonly latencyMs: number;
-  readonly failureRate: number;
-  readonly seed: number;
-}
+export * from './communities.js';
+export * from './provider.js';
+export * from './scheduler.js';

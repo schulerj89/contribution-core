@@ -1,0 +1,49 @@
+{
+  "name": "title-missing-is-one-violation",
+  "description": "A required title that is present but blank produces exactly ONE violation. Whitespace-only is the case that separates implementations: an empty string is usually special-cased anyway, but '   ' has non-zero length, so an implementation that runs the length rules unconditionally reports both 'title required' AND 'too short' for one omission. Title length rules are evaluated only once a non-blank title exists, and length is measured on the raw string, not the trimmed one.",
+  "given": {
+    "policy": {
+      "communityId": "writing",
+      "allowedFormats": ["text"],
+      "titleRules": { "required": true, "minLength": 5, "maxLength": 20 },
+      "bodyRules": { "linksAllowed": true },
+      "media": {
+        "maxCount": 4,
+        "maxBytes": 10485760,
+        "allowedMimeTypes": ["image/png"],
+        "altTextRequired": false
+      },
+      "requiredFields": [],
+      "rules": []
+    },
+    "context": {
+      "title": "   ",
+      "fieldValues": {},
+      "incompleteMediaIds": [],
+      "mediaSizes": {}
+    },
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 1,
+      "blocks": [
+        {
+          "id": "p1",
+          "type": "paragraph",
+          "spans": [{ "text": "A perfectly acceptable body.", "marks": [] }]
+        }
+      ]
+    }
+  },
+  "when": { "operations": [] },
+  "then": {
+    "violations": [
+      {
+        "code": "TITLE_REQUIRED",
+        "message": "This community requires a title.",
+        "blocking": true
+      }
+    ],
+    "isPublishable": false
+  }
+}

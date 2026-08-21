@@ -35,6 +35,8 @@ export function blockTagName(block: Block): string {
       return `H${block.level}`;
     case 'media':
       return 'FIGURE';
+    case 'poll':
+      return 'SECTION';
   }
 }
 
@@ -57,7 +59,7 @@ export function fillBlock(doc: Document, element: HTMLElement, block: Block): vo
   if (isTextBlock(block)) {
     for (const child of renderSpans(doc, block.spans)) element.appendChild(child);
   } else {
-    element.appendChild(renderMedia(doc, block));
+    element.appendChild(block.type === 'poll' ? renderPoll(doc, block) : renderMedia(doc, block));
   }
 }
 
@@ -90,6 +92,26 @@ export function renderSpan(doc: Document, span: Span): Node {
     node = wrapper;
   }
   return node;
+}
+
+function renderPoll(doc: Document, block: Extract<Block, { type: 'poll' }>): HTMLElement {
+  const wrapper = doc.createElement('div');
+  wrapper.className = 'poll';
+
+  const question = doc.createElement('div');
+  question.className = 'poll__question';
+  question.textContent = block.question;
+  wrapper.appendChild(question);
+
+  const list = doc.createElement('ul');
+  list.className = 'poll__options';
+  for (const option of block.options) {
+    const item = doc.createElement('li');
+    item.textContent = option;
+    list.appendChild(item);
+  }
+  wrapper.appendChild(list);
+  return wrapper;
 }
 
 function renderMedia(doc: Document, block: Extract<Block, { type: 'media' }>): HTMLElement {

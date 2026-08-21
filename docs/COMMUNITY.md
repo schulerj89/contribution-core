@@ -99,11 +99,25 @@ Every layer here is a guard against the same mistake:
   ignoring it leaves the response racing to overwrite fresher results.
 
 Failure mode: if the provider is slow or throws, the panel shows stale results
-with a status, and **typing is unaffected**. The Failure Lab forces 5s latency
-and hard failures, and the hot-path guard test asserts zero recommendation work
-before paint. This is the assertion that makes the demo claim
-("recommendations appear without affecting typing") checkable rather than
-aspirational.
+with a status, and **typing is unaffected**.
+
+What actually backs the "without affecting typing" claim, precisely — because
+these guards each cover a different part of it and none covers all of it:
+
+| Guard | What it rules out | Where |
+| --- | --- | --- |
+| Editor hot-path guard | any `fetch` inside the input task, so a provider call cannot be made from a keystroke | `dom/src/editor.test.ts` |
+| Post-paint assertion | the debounce timer querying inline rather than handing off to the paint boundary | `community/src/scheduler.test.ts` |
+| Debounce e2e | querying mid-sentence: after ~1.8s of continuous typing the scheduler must still read `idle` | `web/e2e/composer.spec.ts` |
+| Render accounting e2e | recommendations pulling React into the typing loop — asserted as exactly zero re-renders | `web/e2e/composer.spec.ts` |
+
+Note what is *not* covered: `deriveIntent` is pure CPU, so the editor's
+hot-path guard (which spies on `fetch`, `indexedDB.open`, and `JSON.stringify`)
+would not catch it if it were called per keystroke. The debounce and the
+post-paint handoff are what keep it off the input task, and those are asserted
+directly. Each of the four above was verified by mutation — dropping the
+debounce to 0, or replacing the post-paint handoff with a direct call, fails
+the corresponding test.
 
 ## The core/community split
 

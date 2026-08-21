@@ -30,7 +30,7 @@ in a real browser:
 | offline edit → reconnect → replay | ✅ works (against a mock server in-page) |
 | syncs to a real backend | ❌ no server exists; transport is mocked |
 | attach media | ❌ Milestone 11 |
-| pick a community / see its rules | ❌ Milestone 10 |
+| pick a community / see its rules | ✅ works (recommendations are a deterministic in-page mock) |
 | publish | ❌ Milestone 13 |
 
 Drafts are stored locally in IndexedDB and recovered on load, and edits made

@@ -26,6 +26,11 @@ import {
   undoEntryCount,
 } from './history.js';
 import { OperationError } from './errors.js';
+import { deriveIntent } from './intent-derive.js';
+import { validatePolicy } from './policy-validate.js';
+import { asDraftId } from './ids.js';
+import type { CommunityContributionPolicy, PolicyViolation, PublishContext } from './policy.js';
+import type { ContributionIntent } from './intent.js';
 import type { ContributionDocument } from './document.js';
 import { retryCeiling, syncTransition } from './sync-machine.js';
 import type { SyncEvent, SyncState } from './draft.js';
@@ -37,7 +42,15 @@ const FIXTURE_ROOT = fileURLToPath(new URL('../fixtures', import.meta.url));
 interface Fixture {
   readonly name: string;
   readonly description: string;
-  readonly given: { readonly document: unknown };
+  readonly given: {
+    readonly document: unknown;
+    /** Intent fixtures. */
+    readonly title?: string | null;
+    readonly draftId?: string;
+    /** Policy fixtures. */
+    readonly policy?: CommunityContributionPolicy;
+    readonly context?: PublishContext;
+  };
   readonly when: { readonly operations: readonly { at: number; op: Operation }[] };
   readonly then: {
     readonly document?: unknown;
@@ -56,6 +69,13 @@ interface Fixture {
     readonly retryCeilings?: readonly { attempt: number; ceilingMs: number }[];
     /** Undo bounds — contract values, not local tuning knobs. */
     readonly historyBounds?: { maxCoalescedOps: number; maxUndoEntries: number };
+    /** Full derived intent. Every field pinned — a native client that gets
+     *  topicTerms in a different order gets different recommendations. */
+    readonly intent?: ContributionIntent;
+    /** Violations IN ORDER. The order is part of the contract: it decides what
+     *  the user is told to fix first. */
+    readonly violations?: readonly PolicyViolation[];
+    readonly isPublishable?: boolean;
   };
   /** Recorded, intentional divergence. Unknown platforms are ignored. */
   readonly platformOverrides?: Record<string, { then?: Fixture['then']; reason: string }>;
@@ -72,6 +92,9 @@ const KNOWN_THEN_KEYS = [
   'syncTransitions',
   'retryCeilings',
   'historyBounds',
+  'intent',
+  'violations',
+  'isPublishable',
 ];
 
 function loadFixtures(dir: string): { path: string; fixture: Fixture }[] {
@@ -163,6 +186,34 @@ describe('conformance fixtures', () => {
       expect(MAX_UNDO_ENTRIES).toBe(fixture.then.historyBounds.maxUndoEntries);
     }
 
+    if (fixture.then.intent !== undefined) {
+      const intent = deriveIntent(
+        result.doc,
+        asDraftId(fixture.given.draftId ?? 'fixture-draft'),
+        fixture.given.title ?? null,
+      );
+      // toEqual on the whole object, not field-by-field: a new field added
+      // without a fixture update should fail loudly, since native clients
+      // would not know to produce it.
+      expect(intent).toEqual(fixture.then.intent);
+    }
+
+    if (fixture.then.violations !== undefined) {
+      expect(fixture.given.policy, `${path}: violations need given.policy`).toBeTruthy();
+      const violations = validatePolicy(
+        result.doc,
+        fixture.given.policy!,
+        fixture.given.context ?? EMPTY_CONTEXT,
+      );
+      expect(violations).toEqual(fixture.then.violations);
+
+      if (fixture.then.isPublishable !== undefined) {
+        expect(violations.every((v: PolicyViolation) => !v.blocking)).toBe(
+          fixture.then.isPublishable,
+        );
+      }
+    }
+
     if (fixture.then.afterUndoAll !== undefined) {
       expect(undoAll(result.doc, result.history)).toEqual(
         deserialize(fixture.then.afterUndoAll),
@@ -185,6 +236,13 @@ describe('conformance fixtures', () => {
     }
   });
 });
+
+const EMPTY_CONTEXT: PublishContext = {
+  title: null,
+  fieldValues: {},
+  incompleteMediaIds: [],
+  mediaSizes: {},
+};
 
 function undoAll(doc: ContributionDocument, history: HistoryState): ContributionDocument {
   let current = doc;

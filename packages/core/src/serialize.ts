@@ -262,6 +262,25 @@ function parseBlock(raw: unknown, path: string): Block {
       };
     }
 
+    case 'poll': {
+      const rawOptions = source['options'];
+      if (!Array.isArray(rawOptions)) {
+        throw new SchemaError('MALFORMED_DOCUMENT', `${path}.options must be an array`);
+      }
+      const duration = source['durationHours'];
+      return {
+        id,
+        type: 'poll',
+        question: asString(source['question'], `${path}.question`),
+        options: rawOptions.map((option, index) =>
+          asString(option, `${path}.options[${index}]`),
+        ),
+        ...(duration !== undefined
+          ? { durationHours: asNumber(duration, `${path}.durationHours`) }
+          : {}),
+      };
+    }
+
     default:
       throw new SchemaError('MALFORMED_DOCUMENT', `${path}.type "${type}" is not a known block type`);
   }

@@ -361,22 +361,45 @@ every patch against a full render as an oracle. Verified it bites: loosening the
 
 ---
 
-## 17. No renderer registry yet
+## 17. Adding a format costs five files, not two
 
-The Milestone 1 `dom` contract included `BlockRenderer` and `RendererRegistry`,
-which are the seam that makes "adding a `poll` format touches two files" true.
-Milestone 3 hardcodes paragraph/heading/media rendering instead.
+Milestone 1 claimed a renderer registry would make *"adding a `poll` format
+touches two files"* true. Milestone 10 added `poll` for real. **The claim was
+wrong, and the registry would not have saved it.**
 
-**Why.** A registry with exactly one implementer and no second format to prove
-it against is speculative structure — it would be designed against an imagined
-requirement rather than a real one.
+**Measured cost.** Adding `poll` touched five source files:
 
-**When it returns.** Milestone 10, when `poll` is actually added. That is also
-when the extensibility claim gets tested rather than asserted: the diff should
-touch a format module and a renderer, and nothing else.
+| File | Change |
+|---|---|
+| `core/src/document.ts` | `PollBlock`, plus `BlockType` and the `Block` union |
+| `core/src/serialize.ts` | a `parseBlock` case |
+| `core/src/intent-derive.ts` | `detectFormats` |
+| `core/src/policy-validate.ts` | `checkFormats` |
+| `dom/src/render.ts` | `blockTagName` and `renderPoll` |
 
-**Honest status:** until then, the format-plugin story is a design, not a
-demonstrated property.
+`formats.ts` was untouched only because `'poll'` already existed in
+`FormatType`. A format that is genuinely new — `embed`, say — makes it six.
+
+**Why a registry would not have helped.** `Block` is a closed discriminated
+union, and that is the point of it. The compiler's exhaustiveness checking is
+what makes every one of those sites *impossible to forget*. A renderer registry
+would have removed exactly one of the five entries above (`render.ts`) and
+replaced compile-time exhaustiveness with a runtime lookup that fails silently
+on an unregistered type. The original claim mistook "fewer files" for "better",
+and the two files it imagined were the two that matter least.
+
+**What it caught.** Adding a second non-text block type exposed three latent
+bugs, all the same mistake: treating `!isTextBlock(block)` as a synonym for
+"image". A poll was reported as a disallowed *image* by `checkFormats`, counted
+as an *image* in `detectFormats`, and swept into the attachment-count and
+alt-text checks in `checkMedia`. Nothing was wrong while `media` was the only
+non-text block; all three became wrong the moment it wasn't. `poll-format.json`
+pins each one, and reverting either dispatch fails it.
+
+**Honest status:** the format-extension story is now a demonstrated property
+with a real number attached. The number is five, not two, and the extensibility
+that matters turned out to be the compiler refusing to let a case be skipped —
+not the file count.
 
 ---
 

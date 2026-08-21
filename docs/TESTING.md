@@ -99,8 +99,11 @@ here is a claim only a genuine input pipeline can check.
 - **Media interruption** (M11) — fail at 60%, assert the editor is still
   interactive (type during the failure and verify the character lands),
   reconnect, assert resume near 60% rather than from 0.
-- **Policy** (M10) — select a community, assert violations appear and publish
-  blocks.
+- **Policy** — ✅ built. Select a community, assert its requirements appear,
+  assert publish is blocked, then satisfy the requirement and assert it clears.
+  The scheduling is asserted too, not just the output: typing mid-sentence must
+  leave the scheduler in `idle` (dropping the debounce to 0 fails it), and
+  typing must cause zero React re-renders of the panel.
 
 ## 7. Performance benchmarks
 

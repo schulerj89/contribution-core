@@ -1,0 +1,86 @@
+{
+  "name": "validation",
+  "description": "Policy validation is pure, deterministic, and emits violations in a FIXED order: title, body, formats, links, media, required fields, uploads. The order is part of the contract because it decides what the user is told to fix first — a client that reordered these would surface a different 'next problem' than another client on the same draft. A missing required title yields exactly one violation, not one per title rule — see title-missing-is-one-violation.json.",
+  "given": {
+    "policy": {
+      "communityId": "writing",
+      "allowedFormats": ["text"],
+      "titleRules": { "required": true, "minLength": 5, "maxLength": 300 },
+      "bodyRules": { "minLength": 200, "maxLength": 40000, "linksAllowed": false },
+      "media": {
+        "maxCount": 0,
+        "maxBytes": 0,
+        "allowedMimeTypes": [],
+        "altTextRequired": false
+      },
+      "requiredFields": [
+        { "kind": "flair", "label": "Flair", "options": ["Prose", "Poetry"] }
+      ],
+      "rules": []
+    },
+    "context": {
+      "title": null,
+      "fieldValues": {},
+      "incompleteMediaIds": [],
+      "mediaSizes": {}
+    },
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 1,
+      "blocks": [
+        {
+          "id": "p1",
+          "type": "paragraph",
+          "spans": [
+            { "text": "Short. ", "marks": [] },
+            {
+              "text": "A link",
+              "marks": [{ "type": "link", "href": "https://example.com" }]
+            }
+          ]
+        },
+        { "id": "m1", "type": "media", "mediaId": "media-1", "alt": "a photo" }
+      ]
+    }
+  },
+  "when": { "operations": [] },
+  "then": {
+    "violations": [
+      {
+        "code": "TITLE_REQUIRED",
+        "message": "This community requires a title.",
+        "blocking": true
+      },
+      {
+        "code": "BODY_TOO_SHORT",
+        "message": "Post must be at least 200 characters.",
+        "blocking": true
+      },
+      {
+        "code": "FORMAT_NOT_ALLOWED",
+        "message": "This community does not accept images.",
+        "blocking": true,
+        "blockId": "m1"
+      },
+      {
+        "code": "LINKS_NOT_ALLOWED",
+        "message": "This community does not allow links.",
+        "blocking": true,
+        "blockId": "p1"
+      },
+      {
+        "code": "TOO_MANY_MEDIA",
+        "message": "At most 0 attachment(s) allowed.",
+        "blocking": true
+      },
+      {
+        "code": "REQUIRED_FIELD_MISSING",
+        "message": "Flair is required.",
+        "blocking": true,
+        "field": "flair"
+      }
+    ],
+    "isPublishable": false
+  }
+}

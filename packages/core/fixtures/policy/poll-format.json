@@ -1,0 +1,87 @@
+{
+  "name": "poll-format",
+  "description": "The `poll` format, added in Milestone 10 to test the format-extension claim rather than assert it. Pins three things: a poll block survives the wire format; a poll counts as the `poll` format in the derived intent and NOT as an image; and a community that does not list `poll` in allowedFormats rejects it with a poll-specific message. The second and third both regressed when poll was added, because the existing code treated 'not a text block' as a synonym for 'image'.",
+  "given": {
+    "policy": {
+      "communityId": "writing",
+      "allowedFormats": ["text"],
+      "titleRules": { "required": false, "minLength": 0, "maxLength": 300 },
+      "bodyRules": { "linksAllowed": true },
+      "media": {
+        "maxCount": 4,
+        "maxBytes": 10485760,
+        "allowedMimeTypes": ["image/png"],
+        "altTextRequired": false
+      },
+      "requiredFields": [],
+      "rules": []
+    },
+    "context": {
+      "title": null,
+      "fieldValues": {},
+      "incompleteMediaIds": [],
+      "mediaSizes": {}
+    },
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 1,
+      "blocks": [
+        {
+          "id": "p1",
+          "type": "paragraph",
+          "spans": [{ "text": "Which one?", "marks": [] }]
+        },
+        {
+          "id": "poll1",
+          "type": "poll",
+          "question": "Which river?",
+          "options": ["Colorado", "Snake"],
+          "durationHours": 24
+        }
+      ]
+    }
+  },
+  "when": { "operations": [] },
+  "then": {
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 1,
+      "blocks": [
+        {
+          "id": "p1",
+          "type": "paragraph",
+          "spans": [{ "text": "Which one?", "marks": [] }]
+        },
+        {
+          "id": "poll1",
+          "type": "poll",
+          "question": "Which river?",
+          "options": ["Colorado", "Snake"],
+          "durationHours": 24
+        }
+      ]
+    },
+    "violations": [
+      {
+        "code": "FORMAT_NOT_ALLOWED",
+        "message": "This community does not accept polls.",
+        "blocking": true,
+        "blockId": "poll1"
+      }
+    ],
+    "intent": {
+      "draftId": "fixture-draft",
+      "title": null,
+      "textSummary": "Which one?",
+      "topicTerms": ["one", "which"],
+      "formatsUsed": ["text", "poll"],
+      "hasMedia": false,
+      "charCount": 10,
+      "blockCount": 2,
+      "contentHash": "4a97625a"
+    },
+    "isPublishable": false
+  }
+}

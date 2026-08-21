@@ -344,10 +344,15 @@ registerRenderer('poll', (block, el) => …)   // web
 ```
 
 This is the split the cross-platform story depends on: **semantics are shared,
-rendering is native.** Adding a poll means a new format module and a renderer —
-no changes to the document model, the operation set, the sync engine, or the
-composer shell. That claim gets tested in Milestone 10 by adding `poll` as a
-format and confirming the diff touches only two files.
+rendering is native.**
+
+Milestone 10 added `poll` for real and the "only two files" prediction was
+**wrong — it cost five**, because `Block` is a closed union and the compiler
+requires every dispatch site to handle the new case. The parts of the claim that
+survived are the ones that mattered: the operation set, the sync engine, the
+persistence layer and the composer shell were all untouched. The measured
+breakdown, and why the exhaustiveness is worth more than the file count, is in
+[TRADEOFFS.md §17](./TRADEOFFS.md).
 
 ---
 
@@ -488,10 +493,10 @@ documents, burst input, CPU contention, and the network state matrix
 | 5 | IndexedDB drafts | Refresh recovers draft; writes provably off hot path | ✅ |
 | 6 | Offline queue + mock sync | Offline edit → reconnect → replay → ack | ✅ |
 | 7 | React shell + subscriptions | Render accounting proves toolbar doesn't re-render on typing | ✅ |
-| 8 | **Perf HUD + benchmark harness** | **`pnpm bench` produces comparable JSON** | ← next |
+| 8 | Perf HUD + benchmark harness | `pnpm bench` produces comparable JSON | |
 | 9 | Large-document stress | 100K-char scenario runs; results recorded honestly, pass or fail | |
-| 10 | Community policies + recommendations | Debounced, abortable, adding `poll` format touches 2 files | |
-| 11 | Resumable media | 60% → fail → editable → reconnect → resume | |
+| 10 | Community policies + recommendations | Debounced, abortable; `poll` format added — cost 5 files, not 2 (§17) | ✅ |
+| 11 | **Resumable media** | **60% → fail → editable → reconnect → resume** | ← next |
 | 12 | Failure Lab | All failure scenarios toggleable and repeatable | |
 | 13 | Docs + demo polish | 90-second demo runs end to end | |
 

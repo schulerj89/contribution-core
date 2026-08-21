@@ -8,6 +8,7 @@ import {
 import { MetricsCollector } from '@contribution/perf';
 import { IndexedDbDraftStore } from '@contribution/persistence';
 import { MockSyncServer, MockTransport, PROFILES, SyncEngine } from '@contribution/sync';
+import { MockRecommendationProvider, RecommendationScheduler } from '@contribution/community';
 import {
   asBlockId,
   asClientId,
@@ -20,8 +21,24 @@ import {
 } from '@contribution/core';
 import type { BlockId, ContributionDocument, Mark } from '@contribution/core';
 import { MetricsPanel } from './Metrics.js';
+import { validatePolicy } from '@contribution/core';
+import type { PolicyViolation, RequiredFieldKind } from '@contribution/core';
+
+/** Violations are value objects; identity churn would re-render for nothing. */
+function sameViolations(a: readonly PolicyViolation[], b: readonly PolicyViolation[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((violation, index) => {
+    const other = b[index]!;
+    return (
+      violation.code === other.code &&
+      violation.message === other.message &&
+      violation.blocking === other.blocking
+    );
+  });
+}
 import { useEditorSlice, useRenderCount } from './useEditor.js';
 import { SyncPanel } from './SyncPanel.js';
+import { CommunityPanel } from './CommunityPanel.js';
 
 /**
  * The React ↔ editor seam.
@@ -78,6 +95,7 @@ interface Wiring {
   readonly compare: () => { client: string; server: string };
   readonly simulateRemoteEdit: () => void;
   readonly resolveConflict: () => void;
+  readonly recommendations: RecommendationScheduler;
 }
 
 interface RecoveryState {
@@ -90,6 +108,13 @@ interface RecoveryState {
 
 export function Composer() {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  /** Read inside the post-paint hook, which closes over the first render. */
+  const titleRef = useRef('');
+  /** Latest document, published post-paint. NOT React state: storing the
+   *  document in state would re-render the whole composer on every keystroke,
+   *  which is exactly what this prototype exists to avoid. */
+  const documentRef = useRef<ContributionDocument | null>(null);
+  const revalidateRef = useRef<() => void>(() => {});
   /** Read by the conflict handler, which is constructed before the editor. */
   const editorRef = useRef<ContributionEditor | null>(null);
   /**
@@ -103,6 +128,40 @@ export function Composer() {
    */
   const [wiring, setWiring] = useState<Wiring | null>(null);
   const [recovery, setRecovery] = useState<RecoveryState | null>(null);
+  const [title, setTitle] = useState('');
+  const [fieldValues, setFieldValues] = useState<Record<string, string>>({});
+  const [violations, setViolations] = useState<readonly PolicyViolation[]>([]);
+
+  // Policy validation.
+  //
+  // Runs post-paint and only publishes to React when the violation list
+  // actually CHANGES. Typing a character inside an already-valid draft
+  // produces an identical list, so it causes no React work — the render-count
+  // assertion in the e2e suite would catch it if it did.
+  const selectedPolicy = wiring?.recommendations.getState().selected?.policy ?? null;
+  useEffect(() => {
+    titleRef.current = title;
+    const run = () => {
+      const doc = documentRef.current;
+      const scheduler = wiring?.recommendations;
+      const selected = scheduler?.getState().selected ?? null;
+      if (!doc || !selected) {
+        setViolations((previous) => (previous.length === 0 ? previous : []));
+        return;
+      }
+      const next = validatePolicy(doc, selected.policy, {
+        title: title.trim() === '' ? null : title,
+        fieldValues: fieldValues as Readonly<Partial<Record<RequiredFieldKind, string>>>,
+        incompleteMediaIds: [],
+        mediaSizes: {},
+      });
+      setViolations((previous) => (sameViolations(previous, next) ? previous : next));
+    };
+    revalidateRef.current = run;
+    run();
+    // Selection lives in the scheduler, not React, so subscribe for it.
+    return wiring?.recommendations.subscribe(run);
+  }, [wiring, title, fieldValues, selectedPolicy]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -184,6 +243,20 @@ export function Composer() {
     });
     sync.start();
 
+    // Recommendations: debounced, idle-scheduled, abortable. Everything about
+    // this is latency-tolerant, and none of it may touch the typing loop.
+    const recommendations = new RecommendationScheduler({
+      provider: new MockRecommendationProvider(),
+      draftId: DRAFT_ID,
+      now: () => Date.now(),
+      scheduleAfterPaint: (callback) => scheduler.schedule(callback),
+      setTimer: (delayMs, callback) => {
+        const handle = window.setTimeout(callback, delayMs);
+        return () => window.clearTimeout(handle);
+      },
+      onError: (error) => console.error('[community]', error),
+    });
+
     let sequence = 0;
     const editor = new ContributionEditor({
       host,
@@ -204,6 +277,11 @@ export function Composer() {
         // editor knows nothing about IndexedDB, and persistence never sees a
         // keystroke.
         onOperations: (ops, doc) => {
+          // Post-paint. O(document) intent derivation happens later still,
+          // once the user pauses for 400ms.
+          documentRef.current = doc;
+          recommendations.documentChanged(doc, titleRef.current);
+          revalidateRef.current();
           for (const op of ops) {
             const logged = {
               // Globally unique, not per-session sequential. An opId must
@@ -259,6 +337,7 @@ export function Composer() {
         server: documentText(server.snapshot()),
       }),
       /** Failure Lab: force exactly one version conflict. */
+      recommendations,
       simulateRemoteEdit: () => {
         transport.setCheckVersion(true);
         server.forceVersion(server.version + 1);
@@ -335,6 +414,7 @@ export function Composer() {
       editorRef.current = null;
       document.removeEventListener('visibilitychange', onHide);
       cancelAnimationFrame(frameHandle);
+      recommendations.dispose();
       editor.dispose();
       collector.dispose();
       sync.stop();
@@ -361,6 +441,14 @@ export function Composer() {
         compare={wiring?.compare ?? null}
         simulateRemoteEdit={wiring?.simulateRemoteEdit ?? null}
         onResolve={wiring?.resolveConflict ?? null}
+      />
+      <CommunityPanel
+        scheduler={wiring?.recommendations ?? null}
+        violations={violations}
+        title={title}
+        onTitleChange={setTitle}
+        fieldValues={fieldValues}
+        onFieldChange={(kind, value) => setFieldValues((prev) => ({ ...prev, [kind]: value }))}
       />
       <MetricsPanel collector={wiring?.collector ?? null} editor={wiring?.editor ?? null} />
     </>

@@ -430,3 +430,119 @@ test.describe('render accounting', () => {
     expect(after - before, 'the stats line stopped updating entirely').toBeGreaterThan(0);
   });
 });
+
+/**
+ * Community recommendations and policy — Milestone 10.
+ *
+ * The interesting claim is not that suggestions appear. It is that a
+ * latency-tolerant feature bolted onto a latency-critical surface stays off the
+ * typing path: debounced, post-paint, abortable. These tests assert the
+ * scheduling, not just the output.
+ */
+test.describe('community recommendations', () => {
+  const renders = async (page: Page, name: string): Promise<number> =>
+    Number(await page.locator('html').getAttribute(`data-renders-${name}`));
+
+  test('suggests communities once the user pauses, with reasons', async ({ page }) => {
+    await page.click('[data-block-id="b0"]');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' I took my kayak out on the river and the rapids were fast.');
+
+    const items = page.locator('.community__item');
+    await expect(items.first()).toBeVisible({ timeout: 5000 });
+    await expect(items.first()).toContainText('r/Kayaking');
+
+    // Reasons are non-empty BY CONTRACT — an unexplained suggestion is not
+    // actionable. Structural in the type; asserted here in the rendered UI.
+    const count = await items.count();
+    for (let i = 0; i < count; i += 1) {
+      await expect(items.nth(i).locator('.community__reasons')).not.toBeEmpty();
+    }
+  });
+
+  test('does NOT query while the user is still typing', async ({ page }) => {
+    // The debounce is the whole point: recomputing per keystroke would put an
+    // O(document) derivation plus a network call behind every character.
+    await page.click('[data-block-id="b0"]');
+    await page.keyboard.press('End');
+
+    // 400ms debounce; typing at ~60ms/char never lets it fire. Every keystroke
+    // restarts the wait, so after ~1.8s of continuous typing the scheduler must
+    // still be sitting in `idle` having issued nothing at all.
+    for (const chunk of ['kayak ', 'river ', 'rapids ', 'paddle ', 'boat ']) {
+      await page.keyboard.type(chunk, { delay: 60 });
+    }
+    // Read synchronously rather than via a retrying assertion: the point is the
+    // state at this instant, and `toHaveAttribute` would happily wait out the
+    // debounce and then pass against a later value.
+    expect(
+      await page.locator('.community').getAttribute('data-recommendation-status'),
+      'the scheduler queried while the user was mid-sentence',
+    ).toBe('idle');
+
+    // Only after the pause do results land.
+    await expect(page.locator('.community__item').first()).toBeVisible({ timeout: 5000 });
+  });
+
+  test('typing does not re-render the community panel per keystroke', async ({ page }) => {
+    await page.click('[data-block-id="b0"]');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' kayak river rapids');
+    await expect(page.locator('.community__item').first()).toBeVisible({ timeout: 5000 });
+
+    const before = await renders(page, 'toolbar');
+    await page.keyboard.type(' more words about the very same river trip');
+    await page.waitForTimeout(200);
+    const during = await renders(page, 'toolbar');
+
+    expect(during - before, 'recommendations pulled React into the typing loop').toBe(0);
+  });
+
+  test('selecting a community shows its requirements and blocks publish', async ({ page }) => {
+    await page.click('[data-block-id="b0"]');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' rust borrow checker lifetime cargo crate trait');
+
+    const rust = page.locator('.community__item[data-community="rust"]');
+    await expect(rust).toBeVisible({ timeout: 5000 });
+    await rust.click();
+
+    // r/rust requires a flair, and nothing has been chosen yet.
+    await expect(page.locator('.policy')).toBeVisible();
+    await expect(page.locator('[data-violation="REQUIRED_FIELD_MISSING"]')).toBeVisible();
+    await expect(page.locator('.policy__blocked')).toBeVisible();
+
+    // Satisfy it, and the checklist clears without a round trip.
+    await page.selectOption('.policy__field select', { index: 1 });
+    await expect(page.locator('[data-violation="REQUIRED_FIELD_MISSING"]')).toHaveCount(0);
+  });
+
+  test('a title requirement clears as soon as a title is typed', async ({ page }) => {
+    await page.click('[data-block-id="b0"]');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' rust borrow checker lifetime cargo crate trait');
+
+    const rust = page.locator('.community__item[data-community="rust"]');
+    await expect(rust).toBeVisible({ timeout: 5000 });
+    await rust.click();
+
+    const titleViolation = page.locator('[data-violation="TITLE_REQUIRED"]');
+    await expect(titleViolation).toBeVisible();
+
+    await page.fill('.community__title', 'Understanding the borrow checker');
+    await expect(titleViolation).toHaveCount(0);
+  });
+
+  test('selecting a community does not disturb the caret', async ({ page }) => {
+    // Choosing where a post belongs must not cost the user their place in it.
+    await page.click('[data-block-id="b0"]');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' kayak river rapids paddle');
+    await expect(page.locator('.community__item').first()).toBeVisible({ timeout: 5000 });
+
+    await page.locator('.community__item').first().click();
+    await page.keyboard.type('!');
+
+    await expect(page.locator('[data-block-id="b0"]')).toContainText('paddle!');
+  });
+});
