@@ -4,7 +4,10 @@ An architecture prototype for a contribution composer — the journey from
 *"I have something to share"* to *published*, including the parts that are not
 an editor.
 
-> **11 of 13 milestones complete.** Remaining: large-document stress (9) and
+> **[Live demo →](https://schulerj89.github.io/contribution-core/)** — the whole
+> thing runs in the browser; the server is a mock that lives in the page.
+>
+> **12 of 13 milestones complete.** Remaining: large-document stress (9) and
 > the Failure Lab consolidation (12).
 >
 > The whole journey works end to end — compose, format, find a community,
@@ -127,6 +130,9 @@ pnpm run verify     # boundaries + typecheck + lint + tests
 pnpm dev            # http://localhost:5173
 pnpm e2e            # 35 browser tests, real Chromium
 pnpm e2e:demo       # the 90-second demo, start to finish
+pnpm bench          # deterministic latency scenarios
+pnpm pages:build    # landing page + app → dist-pages/
+pnpm pages:preview  # ...and serve it at the real Pages subpath
 ```
 
 `pnpm bench` runs deterministic, seeded scenarios through the real input

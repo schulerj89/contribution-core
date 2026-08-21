@@ -11,7 +11,10 @@ import type { Page } from '@playwright/test';
  */
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/');
+  // Relative, not '/'. An absolute path would discard the subpath in
+  // `baseURL`, so the same suite can run against the dev server AND against
+  // the built Pages bundle served from /contribution-core/app/.
+  await page.goto('./');
   await page.locator('.composer').waitFor();
   // Fail loudly on anything the page logs — an editor that throws on every
   // keystroke can still look like it works.

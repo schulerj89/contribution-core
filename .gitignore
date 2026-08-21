@@ -21,3 +21,6 @@ blob-report/
 .env
 .env.*
 !.env.example
+
+# Generated Pages bundle; the source is site/ and apps/web.
+dist-pages/

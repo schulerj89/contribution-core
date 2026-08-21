@@ -24,7 +24,10 @@ test.describe('the 90-second demo', () => {
   };
 
   test('human has something to share → published contribution', async ({ page }) => {
-    await page.goto('/');
+    // Relative, not '/'. An absolute path would discard the subpath in
+    // `baseURL`, so the same suite can run against the dev server AND against
+    // the built Pages bundle served from /contribution-core/app/.
+    await page.goto('./');
     await page.locator('.composer').waitFor();
     page.on('pageerror', (error) => {
       throw error;

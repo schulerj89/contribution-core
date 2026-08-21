@@ -145,3 +145,41 @@ The honest answer, in order:
   handle does not reliably persist across browsers, so on recovery an upload
   re-enters `interrupted` with its manifest intact and asks for the file again.
   Pretending otherwise would make the demo look better and be wrong.
+
+---
+
+## Publishing the showcase
+
+The landing page in `site/` and the app are published together to GitHub Pages:
+
+```bash
+pnpm pages:build     # site/ + built app → dist-pages/
+pnpm pages:preview   # serve it at the REAL subpath, http://localhost:4173/contribution-core/
+pnpm pages:deploy    # commit dist-pages/ to gh-pages and push
+```
+
+Two things worth knowing.
+
+**The app is deployed, not screenshotted.** It genuinely runs standalone — the
+sync server, the recommendation provider and the media backend are all in-page
+mocks, and drafts live in IndexedDB. There is no backend to miss.
+
+**The subpath is the risky part, so it is tested rather than assumed.** A Pages
+deploy serves from `/<repo>/`, which breaks absolute asset URLs and the upload
+Worker's `new URL(..., import.meta.url)` — neither of which any dev-server test
+would notice. The whole e2e suite can be pointed at the built bundle:
+
+```bash
+pnpm pages:build
+node scripts/serve-pages.mjs &
+cd apps/web && E2E_BASE_URL="http://localhost:4173/contribution-core/app/" npx playwright test
+```
+
+All 35 tests pass against the production bundle at the subpath, including the
+Worker-hashed resumable upload and the full 90-second demo.
+
+**Deployment is a manual branch push, not a workflow.** This repository's token
+lacks the `workflow` scope, so `.github/workflows/` is excluded locally and any
+push containing one is rejected. `pages:deploy` writes to `gh-pages` through a
+git worktree instead, which needs no special scope and keeps the deploy out of
+the working branch entirely.

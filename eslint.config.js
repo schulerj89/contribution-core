@@ -4,7 +4,15 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['**/dist/**', '**/node_modules/**', '**/playwright-report/**', 'bench/results/**'],
+    ignores: [
+      '**/dist/**',
+      '**/node_modules/**',
+      '**/playwright-report/**',
+      'bench/results/**',
+      // Generated Pages bundle: built app output plus a copy of site/.
+      'dist-pages/**',
+      '**/test-results/**',
+    ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
@@ -42,6 +50,7 @@ export default tseslint.config(
     // Node scripts. Declared explicitly rather than pulling in `globals`, to
     // keep the boundary checker runnable with zero dependencies.
     files: ['scripts/**/*.mjs', '**/*.config.ts', '**/*.config.js'],
+    // `serve-pages.mjs` is a static server; the others shell out to git/pnpm.
     languageOptions: {
       globals: {
         console: 'readonly',

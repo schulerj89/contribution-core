@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Contribution Core — an architecture prototype for a contribution composer</title>
+    <meta
+      name="description"
+      content="React should own application UI. React should not automatically own the latency-sensitive typing loop. A measured architecture prototype: operation log, offline-first drafts, resumable uploads, community policy, and a benchmark harness that gates regressions."
+    />
+    <meta property="og:title" content="Contribution Core" />
+    <meta
+      property="og:description"
+      content="An architecture prototype for the journey from 'I have something to share' to published — with the numbers, and the claims that turned out wrong."
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="hero">
+      <div class="wrap">
+        <p class="eyebrow">Architecture prototype · 12 of 13 milestones</p>
+        <h1>Contribution&nbsp;Core</h1>
+        <p class="lede">
+          React should own application UI. React should <em>not</em> automatically own the
+          latency-sensitive typing loop.
+        </p>
+        <p class="sub">
+          The journey from <strong>“I have something to share”</strong> to <strong>published</strong> —
+          including all the parts that are not an editor.
+        </p>
+        <div class="cta">
+          <a class="button button--primary" href="./app/">Try the live demo</a>
+          <a class="button" href="https://github.com/schulerj89/contribution-core">Read the source</a>
+        </div>
+        <p class="fineprint">
+          Runs entirely in your browser. The server is a mock that lives in the page — nothing leaves
+          your device.
+        </p>
+      </div>
+    </header>
+
+    <main>
+      <!-- ------------------------------------------------------------- -->
+      <section class="wrap">
+        <h2>What it actually does</h2>
+        <p class="section-lede">
+          Every step below is asserted by a test in a real browser, in this order. The 90-second demo
+          is executed as a test, so “the demo works” is a result rather than a rehearsal.
+        </p>
+        <ol class="journey">
+          <li>
+            <h3>Compose</h3>
+            <p>
+              A small custom rich-text surface — paragraphs, headings, bold/italic/link, media.
+              Nine invertible operations applied by a pure function.
+            </p>
+          </li>
+          <li>
+            <h3>Find where it belongs</h3>
+            <p>
+              Community recommendations, debounced and abortable, running off the typing path. The
+              service receives a bounded intent — a truncated summary and topic terms — never the draft.
+            </p>
+          </li>
+          <li>
+            <h3>Satisfy the community</h3>
+            <p>
+              Policy validation as a pure function, so a user cannot be blocked on Android and allowed
+              on Web. Violations arrive in a fixed order, because that order decides what you fix first.
+            </p>
+          </li>
+          <li>
+            <h3>Survive failure</h3>
+            <p>
+              Break the network at 60% of an upload and keep typing. Resume picks up from the chunks
+              the server actually holds — not from zero.
+            </p>
+          </li>
+          <li>
+            <h3>Survive the tab closing</h3>
+            <p>
+              Local-first. The IndexedDB operation log is canonical and sync is replication, not the
+              other way round.
+            </p>
+          </li>
+          <li>
+            <h3>Publish</h3>
+            <p>
+              The one place in the entire application where blocking on the network is correct. A
+              contribution is not real until it is durable.
+            </p>
+          </li>
+        </ol>
+      </section>
+
+      <!-- ------------------------------------------------------------- -->
+      <section class="band">
+        <div class="wrap">
+          <h2>Measured, not claimed</h2>
+          <p class="section-lede">
+            From the committed baseline in <code>bench/baselines/default.json</code>. Deterministic
+            seeded input through the real input pipeline, Chromium, 24 cores, 60&nbsp;Hz, 200 samples
+            per scenario after 40 discarded warm-up inputs. One machine, one run.
+            <code>0.00</code> means <em>below timer resolution</em>, not zero.
+          </p>
+
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Scenario</th>
+                  <th><code>apply()</code> P50/P99</th>
+                  <th>DOM patch P50/P99</th>
+                  <th>caret restore P50/P99</th>
+                  <th>input task P50/P99</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>steady-typing-1k</code></td>
+                  <td>0.00 / 0.10</td><td>0.00 / 0.20</td><td class="hot">0.20 / 1.70</td><td>0.20 / 2.00</td>
+                </tr>
+                <tr>
+                  <td><code>steady-typing-10k</code></td>
+                  <td>0.00 / 0.10</td><td>0.00 / 0.20</td><td class="hot">0.20 / 0.70</td><td>0.30 / 0.90</td>
+                </tr>
+                <tr>
+                  <td><code>steady-typing-50k</code></td>
+                  <td>0.00 / 0.10</td><td>0.10 / 0.40</td><td class="hot">0.30 / 2.40</td><td>0.40 / 3.00</td>
+                </tr>
+                <tr>
+                  <td><code>large-paste-10k</code></td>
+                  <td>0.10 / 0.20</td><td>0.00 / 0.10</td><td class="hot">2.90 / 5.60</td><td>3.00 / 5.70</td>
+                </tr>
+                <tr>
+                  <td><code>undo-redo-burst-10k</code></td>
+                  <td>0.10 / 0.60</td><td>0.10 / 0.20</td><td class="hot">0.20 / 0.50</td><td>0.40 / 1.10</td>
+                </tr>
+                <tr>
+                  <td><code>steady-typing-10k</code> @ 4× CPU throttle</td>
+                  <td>0.00 / 0.30</td><td>0.20 / 0.50</td><td class="hot">0.70 / 1.50</td><td>1.00 / 2.20</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <p class="callout">
+            <strong>The highlighted column is the finding.</strong> The document mutation and the DOM
+            patch — the two things this architecture was built to optimise — are essentially free.
+            <strong>Restoring the caret is 97% of the input task for a large paste</strong> and 75% at
+            50K characters. Nobody was watching that number until the harness was built, because
+            nothing measured it.
+          </p>
+
+          <p>
+            <code>pnpm bench --compare</code> diffs against the committed baseline and fails the build
+            on a regression. It resolves a 0.5&nbsp;ms shift in <code>apply()</code> while staying
+            immune to measured run-to-day noise — verified by injecting a 1&nbsp;ms stall and watching
+            it caught in 6 of 9 scenarios.
+          </p>
+        </div>
+      </section>
+
+      <!-- ------------------------------------------------------------- -->
+      <section class="wrap">
+        <h2>Three claims this project made and then disproved</h2>
+        <p class="section-lede">
+          Kept in the documentation rather than quietly dropped. A prototype that only records the
+          predictions it got right is not evidence of anything.
+        </p>
+
+        <div class="cards">
+          <article class="card card--wrong">
+            <h3>“P50 input→paint under 4&nbsp;ms”</h3>
+            <p>
+              Not achievable on a 60&nbsp;Hz display by any editor: waiting for the next vsync alone
+              averages ~8.3&nbsp;ms. That was a specification error, not a performance failure.
+            </p>
+          </article>
+          <article class="card card--wrong">
+            <h3>“Adding a format touches two files”</h3>
+            <p>
+              Adding a <code>poll</code> format for real cost <strong>five</strong>. <code>Block</code>
+              is a closed union, and the compiler requires every dispatch site to handle the new case —
+              which is worth more than the file count, and caught three latent bugs.
+            </p>
+          </article>
+          <article class="card card--wrong">
+            <h3>“React is too slow for the typing loop”</h3>
+            <p>
+              Measured against <code>flushSync</code>, React is the same order of magnitude as the
+              hand-written patcher. The exception survives on <em>scheduling determinism and caret
+              ownership</em> — not speed. The docs were rewritten to say so.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <!-- ------------------------------------------------------------- -->
+      <section class="band">
+        <div class="wrap">
+          <h2>How it is held together</h2>
+          <pre class="arch">
+ React shell            application UI, chrome, panels — subscribes to slices
+      │
+ Contribution Core      pure TypeScript · zero dependencies · no DOM · no clock
+      │                 document model · 9 invertible operations · undo
+      │                 policy validation · intent derivation · state machines
+      ├─ dom            input adapter + DOM renderer (owns the editable subtree)
+      ├─ persistence    IndexedDB drafts + operation log
+      ├─ sync           versioned op log, idempotent queue, mock transport
+      ├─ media          resumable chunked upload FSM + Worker hashing
+      ├─ community      recommendation contract, policy fetching, scheduling
+      └─ perf           instrumentation + benchmark harness</pre>
+          <p>
+            The dependency direction is <strong>enforced, not documented</strong>:
+            <code>pnpm run check:boundaries</code> fails the build if <code>core</code> grows a
+            dependency, if a peer package imports a peer, or if <code>core</code> references a platform
+            global.
+          </p>
+
+          <div class="stats">
+            <div><strong>514</strong><span>unit &amp; property tests</span></div>
+            <div><strong>35</strong><span>real-browser e2e tests</span></div>
+            <div><strong>22</strong><span>cross-platform conformance fixtures</span></div>
+            <div><strong>0</strong><span>React re-renders per keystroke</span></div>
+          </div>
+
+          <p>
+            The conformance fixtures are plain JSON with no TypeScript in them, deliberately: they are
+            the cross-platform contract, and a Swift or Kotlin client runs the same files through its
+            own ~50-line runner. Confidence comes from mutation testing rather than coverage —
+            coverage repeatedly proved a poor predictor here, and two suites were green at 100% while
+            the bug they targeted was live.
+          </p>
+        </div>
+      </section>
+
+      <!-- ------------------------------------------------------------- -->
+      <section class="wrap">
+        <h2>What this prototype does not claim</h2>
+        <ul class="limits">
+          <li>
+            <strong>No CRDT or OT.</strong> Sync is a versioned single-writer operation log with
+            <code>opId</code> idempotency. Concurrent multi-writer editing is not solved here and is
+            not pretended to be.
+          </li>
+          <li>
+            <strong>No shared TypeScript with native clients.</strong> What is shared is the
+            <em>semantics</em> — schema, operations, state machines, fixtures. Native clients
+            reimplement against those.
+          </li>
+          <li>
+            <strong>Not a ProseMirror replacement.</strong> The editing surface is deliberately small.
+            For production the recommendation is the opposite: use ProseMirror or Lexical and keep the
+            architecture around it.
+          </li>
+          <li>
+            <strong>No real backend.</strong> The server is a mock in the page. It genuinely applies
+            operations and genuinely deduplicates by <code>opId</code> — otherwise the idempotency test
+            would prove nothing — but nothing leaves the device.
+          </li>
+          <li>
+            <strong>IME composition is untested.</strong> <code>editor.ts</code> sits at 78% branch
+            coverage and composition is most of the gap. This is the largest correctness risk in the
+            repository, and it is stated rather than buried.
+          </li>
+        </ul>
+      </section>
+
+      <section class="wrap final">
+        <h2>See it run</h2>
+        <p>
+          Type in it. Watch the <code>renders:</code> counter stay still. Tick <em>fail at 60%</em>,
+          attach an image, and keep typing while the upload is broken. Then refresh the tab.
+        </p>
+        <div class="cta">
+          <a class="button button--primary" href="./app/">Open the demo</a>
+          <a class="button" href="https://github.com/schulerj89/contribution-core/blob/main/docs/DEMO.md">The 90-second script</a>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <p>
+          A technical architecture prototype. Not affiliated with, or endorsed by, Reddit.
+        </p>
+        <p class="links">
+          <a href="https://github.com/schulerj89/contribution-core/blob/main/docs/ARCHITECTURE.md">Architecture</a>
+          <a href="https://github.com/schulerj89/contribution-core/blob/main/docs/PERFORMANCE.md">Performance</a>
+          <a href="https://github.com/schulerj89/contribution-core/blob/main/docs/TRADEOFFS.md">Tradeoffs</a>
+          <a href="https://github.com/schulerj89/contribution-core/blob/main/docs/TESTING.md">Testing</a>
+          <a href="https://github.com/schulerj89/contribution-core/blob/main/docs/CROSS-PLATFORM.md">Cross-platform</a>
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
