@@ -24,3 +24,4 @@ blob-report/
 
 # Generated Pages bundle; the source is site/ and apps/web.
 dist-pages/
+.shots/

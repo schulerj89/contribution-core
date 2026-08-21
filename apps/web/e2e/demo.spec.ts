@@ -121,7 +121,17 @@ test.describe('the 90-second demo', () => {
     // "Survive a refresh." The draft is local-first; the tab closing is not a
     // data-loss event.
     const before = await page.locator('.composer').innerText();
-    await expect(page.locator('.composer__stats')).toContainText('unsaved');
+
+    // Wait for the flush, but do NOT wait to observe the transient "unsaved"
+    // state first. composer.spec.ts does that to stop a bare "saved" check
+    // being vacuous, and it is right to — but it is a race against the 500ms
+    // batch window, and over a network the flush can already be done by the
+    // time the assertion looks. It failed exactly that way against the
+    // deployed site.
+    //
+    // Dropping it costs nothing here, because the real durability assertion in
+    // this test is the text comparison after the reload below: if the flush had
+    // not happened, the recovered draft would not match `before`.
     await expect(page.locator('.composer__stats')).toContainText('· saved');
 
     await page.reload();

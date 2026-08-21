@@ -8,7 +8,7 @@
  *   2. The FAILURE BEHAVIOUR — slow, failing, and superseded requests, none of
  *      which may affect typing.
  *
- * We are not pretending to reproduce Reddit's ranking (docs/COMMUNITY.md).
+ * We are not pretending to reproduce a real ranking model (docs/COMMUNITY.md).
  */
 
 import type { CommunityId, ContributionIntent } from '@contribution/core';

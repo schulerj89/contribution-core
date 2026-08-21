@@ -67,18 +67,21 @@ try {
   run('git add -A', { cwd: WORKTREE });
 
   const dirty = capture('git status --porcelain', { cwd: WORKTREE }).length > 0;
-  if (!dirty) {
-    console.log('gh-pages is already identical to this build. Nothing to publish.');
-  } else {
+  if (dirty) {
     run(`git commit -q -m "Publish site from ${commit}"`, { cwd: WORKTREE });
-    if (dryRun) {
-      console.log(`\n--dry-run: committed locally on ${BRANCH}, not pushed.`);
-    } else {
-      run(`git push origin ${BRANCH}`, { cwd: WORKTREE });
-      console.log('\npublished.');
-      console.log('If this is the first deploy, enable Pages once in the repository');
-      console.log('settings: Settings → Pages → Source: "Deploy from a branch" → gh-pages / (root).');
-    }
+  } else {
+    console.log('build is identical to the last commit on gh-pages; nothing new to commit');
+  }
+
+  if (dryRun) {
+    console.log(`\n--dry-run: ${BRANCH} is ready locally, not pushed.`);
+  } else {
+    // Pushed unconditionally. "Nothing new to COMMIT" is not the same as
+    // "already published": a previous --dry-run leaves the branch committed
+    // locally and unpushed, and skipping the push there does nothing at all
+    // while reporting success.
+    run(`git push origin ${BRANCH}`, { cwd: WORKTREE });
+    console.log('\npushed.');
   }
 } finally {
   run(`git worktree remove "${WORKTREE}" --force`);

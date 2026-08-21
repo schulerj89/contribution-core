@@ -195,7 +195,7 @@ Position = { blockId: BlockId, offset: number } // offset is block-local
 
 Three decisions worth defending:
 
-- **Flat block list, not a nested tree.** Reddit-style contributions are a
+- **Flat block list, not a nested tree.** Long-form contributions are a
   sequence of blocks; nesting buys expressiveness we do not need and costs a
   tree walk on every position resolution. A block list makes "find the block for
   this position" a flat `O(blocks)` scan — see the measured cost model in
@@ -284,7 +284,7 @@ function, and it must produce identical results on iOS and Android). Policy
 in core, I/O outside.**
 
 We are demonstrating the client architecture around recommendations. We are not
-pretending to reproduce Reddit's ranking models; the provider is mocked and
+pretending to reproduce a production ranking model; the provider is mocked and
 deterministic so tests can assert on it.
 
 ---

@@ -141,4 +141,5 @@ ranking model is a demo that fails on stage, and because tests need to assert
 exact candidate ordering.
 
 We are demonstrating client architecture around recommendations — the contract,
-the scheduling, the failure behavior. We are not reproducing Reddit's ranking.
+the scheduling, the failure behavior. We are not reproducing a real ranking
+model, and the mock provider is not one.

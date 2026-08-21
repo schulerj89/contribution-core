@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Using Contribution Core from React</title>
+    <meta
+      name="description"
+      content="How to mount the editor in a React application, subscribe to state without re-rendering on every keystroke, and attach persistence, sync, recommendations and uploads."
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <nav class="topbar">
+      <div class="wrap">
+        <a class="brand" href="./">Contribution&nbsp;Core</a>
+        <a href="#install">Install</a>
+        <a href="#mount">Mount</a>
+        <a href="#subscribe">Subscribe</a>
+        <a href="#attach">Attach</a>
+        <a href="./app/">Demo</a>
+      </div>
+    </nav>
+
+    <header class="hero">
+      <div class="wrap">
+        <p class="eyebrow">Integration guide</p>
+        <h1>Using it from React</h1>
+        <p class="lede">
+          React owns the application UI. It does <em>not</em> own the typing loop — and the whole point
+          of this API is to make that split easy to keep.
+        </p>
+      </div>
+    </header>
+
+    <main class="doc">
+      <div class="wrap">
+        <div class="toc">
+          <ol>
+            <li><a href="#install">Install and the package layout</a></li>
+            <li><a href="#mount">Mount the editor</a></li>
+            <li><a href="#subscribe">Subscribe without re-rendering on every keystroke</a></li>
+            <li><a href="#commands">Toolbar commands</a></li>
+            <li><a href="#attach">Attach persistence, sync, recommendations, uploads</a></li>
+            <li><a href="#policy">Validate against a community policy</a></li>
+            <li><a href="#prove">Prove it in your own app</a></li>
+            <li><a href="#rules">Rules worth not breaking</a></li>
+          </ol>
+        </div>
+
+        <!-- ----------------------------------------------------------- -->
+        <h2 id="install">1. Install and the package layout</h2>
+        <p>
+          This is a pnpm workspace prototype rather than a published package, so today you consume it
+          by cloning it and importing the workspace packages. Nothing below depends on that: the API
+          is the same either way.
+        </p>
+        <pre><code>git clone https://github.com/schulerj89/contribution-core
+cd contribution-core
+pnpm install
+pnpm dev</code></pre>
+
+        <p>Eight packages, with an enforced dependency direction:</p>
+        <pre><code>@contribution/core          pure TypeScript. Zero dependencies, no DOM, no clock.
+                            Document model, 9 invertible operations, undo,
+                            policy validation, intent derivation, state machines.
+
+@contribution/dom           input adapter + DOM renderer. Owns the editable subtree.
+@contribution/persistence   IndexedDB drafts + operation log
+@contribution/sync          versioned op log, idempotent queue, transport
+@contribution/media         resumable chunked upload state machine
+@contribution/community     recommendation contract + scheduling
+@contribution/perf          instrumentation + benchmark harness</code></pre>
+
+        <div class="note">
+          <p>
+            <strong>core imports nothing.</strong> No DOM, no timers, no randomness, no
+            <code>Date.now()</code>. That is enforced by <code>pnpm run check:boundaries</code>, which
+            fails the build if it drifts — which is also what makes the same semantics implementable
+            on other platforms.
+          </p>
+        </div>
+
+        <!-- ----------------------------------------------------------- -->
+        <h2 id="mount">2. Mount the editor</h2>
+        <p>
+          The editor owns a DOM subtree. React renders the host element and then stays out of it — so
+          the host is created in an effect and never re-rendered by React afterwards.
+        </p>
+
+        <pre><code>import { useEffect, useRef, useState } from 'react';
+import {
+  asBlockId,
+  asDocumentId,
+  createDocument,
+  createParagraph,
+} from '@contribution/core';
+import type { BlockId } from '@contribution/core';
+import { ContributionEditor, createPostPaintScheduler } from '@contribution/dom';
+
+export function Composer() {
+  const hostRef = useRef&lt;HTMLDivElement | null&gt;(null);
+  const [editor, setEditor] = useState&lt;ContributionEditor | null&gt;(null);
+
+  useEffect(() =&gt; {
+    const host = hostRef.current;
+    if (!host) return;
+
+    let sequence = 0;
+    const instance = new ContributionEditor({
+      host,
+      initialDocument: createDocument(asDocumentId('draft-1'), [
+        createParagraph(asBlockId('b0'), ''),
+      ]),
+      // Ids are minted by the CALLER, never by core, so that applying an
+      // operation is deterministic and replayable.
+      ids: { newBlockId: (): BlockId =&gt; asBlockId(`b${(sequence += 1)}`) },
+      scheduler: createPostPaintScheduler(),
+    });
+
+    setEditor(instance);
+    return () =&gt; instance.dispose();
+  }, []);
+
+  return (
+    &lt;div
+      ref={hostRef}
+      className="composer"
+      contentEditable
+      suppressContentEditableWarning
+    /&gt;
+  );
+}</code></pre>
+
+        <div class="note warn">
+          <p>
+            <strong>Never render children into the host from React.</strong> The editor patches that
+            subtree directly; if React also renders into it, the two will fight and you will get
+            caret jumps and lost characters. <code>suppressContentEditableWarning</code> is React
+            telling you the same thing.
+          </p>
+        </div>
+
+        <h3>Why a post-paint scheduler</h3>
+        <p>
+          <code>createPostPaintScheduler()</code> runs deferred work after the browser has painted,
+          using <code>requestAnimationFrame</code> followed by a <code>MessageChannel</code> hop.
+          <code>rAF</code> alone is not enough — it runs <em>before</em> compositing, so work queued
+          there still delays the pixel. Everything that is not the mutation and the DOM patch goes
+          through this: persistence, sync, recommendations, subscriber notification.
+        </p>
+
+        <!-- ----------------------------------------------------------- -->
+        <h2 id="subscribe">3. Subscribe without re-rendering on every keystroke</h2>
+        <p>
+          This is the part that matters. The editor exposes a
+          <code>useSyncExternalStore</code>-compatible surface, and the trick is to subscribe to a
+          <strong>derived slice</strong> rather than to the whole snapshot.
+        </p>
+
+        <pre><code>import { useCallback, useRef, useSyncExternalStore } from 'react';
+import type { ContributionEditor, EditorSnapshot } from '@contribution/dom';
+
+export function useEditorSlice&lt;T&gt;(
+  editor: ContributionEditor | null,
+  select: (snapshot: EditorSnapshot) =&gt; T,
+  fallback: T,
+  equals: (a: T, b: T) =&gt; boolean = Object.is,
+): T {
+  const cache = useRef&lt;{ value: T } | null&gt;(null);
+
+  const getSnapshot = useCallback(() =&gt; {
+    if (!editor) return fallback;
+    const next = select(editor.getSnapshot());
+    // Cache by VALUE, not identity: useSyncExternalStore re-renders whenever
+    // getSnapshot returns a new reference, so an object slice recomputed each
+    // call would re-render on every notification and buy nothing.
+    if (cache.current &amp;&amp; equals(cache.current.value, next)) return cache.current.value;
+    cache.current = { value: next };
+    return next;
+  }, [editor, select, fallback, equals]);
+
+  return useSyncExternalStore(
+    useCallback((onChange) =&gt; editor?.subscribe(onChange) ?? (() =&gt; {}), [editor]),
+    getSnapshot,
+  );
+}</code></pre>
+
+        <p>A toolbar then subscribes to three small slices, and nothing else:</p>
+
+        <pre><code>const NO_MARKS: readonly Mark[] = [];
+
+function Toolbar({ editor }: { editor: ContributionEditor | null }) {
+  const marks = useEditorSlice(editor, (s) =&gt; s.selectionMarks, NO_MARKS, sameMarks);
+  const canUndo = useEditorSlice(editor, (s) =&gt; s.canUndo, false);
+  const canRedo = useEditorSlice(editor, (s) =&gt; s.canRedo, false);
+
+  return (
+    &lt;div className="toolbar"&gt;
+      &lt;button
+        aria-pressed={marks.some((m) =&gt; m.type === 'bold')}
+        onMouseDown={(e) =&gt; e.preventDefault()}
+        onClick={() =&gt; editor?.perform({ kind: 'toggleMark', markType: 'bold' })}
+      &gt;
+        Bold
+      &lt;/button&gt;
+      &lt;button disabled={!canUndo} onClick={() =&gt; editor?.undo()}&gt;Undo&lt;/button&gt;
+      &lt;button disabled={!canRedo} onClick={() =&gt; editor?.redo()}&gt;Redo&lt;/button&gt;
+    &lt;/div&gt;
+  );
+}</code></pre>
+
+        <div class="note">
+          <p>
+            <strong>Typing plain text changes none of those three slices</strong>, so this component
+            does not re-render on a keystroke — measured as exactly zero, and asserted in the test
+            suite in both directions. Moving the caret into bold text <em>does</em> re-render it,
+            because <code>selectionMarks</code> genuinely changed. “Zero re-renders” is trivially
+            satisfiable by subscribing to nothing, so it is worth asserting both.
+          </p>
+        </div>
+
+        <p>
+          Two things make this work, and both are easy to lose. <code>equals</code> must be structural
+          for slices that are arrays or objects, or every notification looks like a change. And
+          <code>onMouseDown</code> must <code>preventDefault()</code> on toolbar buttons, or clicking
+          one steals focus and the user loses their selection before the command runs.
+        </p>
+
+        <!-- ----------------------------------------------------------- -->
+        <h2 id="commands">4. Toolbar commands</h2>
+        <p>
+          Commands go through <code>editor.perform(intent)</code> — the same path a keystroke takes,
+          so there is one implementation rather than two that drift.
+        </p>
+
+        <pre><code>editor.perform({ kind: 'insertText', text: 'hello' });
+editor.perform({ kind: 'insertParagraph' });
+editor.perform({ kind: 'toggleMark', markType: 'bold' });
+editor.perform({ kind: 'toggleMark', markType: 'link', href: 'https://example.com' });
+editor.perform({ kind: 'deleteBackward' });
+
+// Whole blocks — attaching media, or anything a format inserts entire.
+editor.perform({
+  kind: 'insertBlock',
+  block: { id: newBlockId(), type: 'media', mediaId, alt: file.name },
+});
+
+editor.undo();
+editor.redo();</code></pre>
+
+        <p>
+          Underneath, every intent becomes one or more of nine operations —
+          <code>InsertText</code>, <code>DeleteText</code>, <code>SplitBlock</code>,
+          <code>MergeBlock</code>, <code>SetBlockType</code>, <code>AddMark</code>,
+          <code>RemoveMark</code>, <code>InsertBlock</code>, <code>RemoveBlock</code> — applied by a
+          pure function that also returns the inverse:
+        </p>
+
+        <pre><code>import { apply } from '@contribution/core';
+
+const { doc, inverse } = apply(document, {
+  type: 'InsertText',
+  blockId: asBlockId('b0'),
+  offset: 5,
+  text: 'hello',
+});</code></pre>
+
+        <p>
+          <code>apply</code> never mutates its input, mints no ids and reads no clock. That is what
+          makes undo a replay of inverses through the same code path, and what lets the whole model
+          be tested without a browser.
+        </p>
+
+        <!-- ----------------------------------------------------------- -->
+        <h2 id="attach">5. Attach persistence, sync, recommendations, uploads</h2>
+        <p>
+          Everything that is not the mutation and the paint attaches to one seam:
+          <code>hooks.onOperations</code>, which runs <strong>after paint</strong>. The editor imports
+          none of these packages and knows nothing about them.
+        </p>
+
+        <pre><code>const editor = new ContributionEditor({
+  host,
+  initialDocument,
+  ids,
+  scheduler,
+  hooks: {
+    // Runs AFTER the browser has painted the keystroke.
+    onOperations: (ops, doc) =&gt; {
+      // 1. Local durability first — the local log is canonical.
+      for (const op of ops) {
+        const logged = {
+          opId: asOpId(crypto.randomUUID()),
+          clientId,
+          seq: 0,               // assigned by the store
+          baseVersion: doc.version,
+          op,
+          createdAt: Date.now(),
+        };
+        store.append(logged);   // IndexedDB, batched
+        sync.enqueue(logged);   // then replication
+      }
+
+      // 2. Latency-tolerant features. Debounced further inside.
+      recommendations.documentChanged(doc, title);
+    },
+  },
+});</code></pre>
+
+        <h3>Uploads</h3>
+        <p>
+          Upload progress is deliberately <strong>not</strong> document state. The document holds a
+          reference; progress lives in the upload manager. If progress lived in the document, every
+          tick would be an undo entry, an oplog append and a sync payload — and undo would step
+          backwards through upload progress.
+        </p>
+
+        <pre><code>const uploads = new UploadManager({
+  backend,
+  hasher: new WorkerChunkHasher(
+    () =&gt; new Worker(new URL('./hash-worker.ts', import.meta.url), { type: 'module' }),
+  ),
+  draftId,
+  chunkSize: 256 * 1024,
+  onComplete: (uploadId, mediaId) =&gt; { /* now it may enter the document */ },
+});
+
+const uploadId = uploads.select(file);   // returns immediately, no hashing
+await uploads.start(uploadId);           // hashes in a Worker, then uploads
+await uploads.resume(uploadId);          // sends only what the server lacks</code></pre>
+
+        <div class="note warn">
+          <p>
+            <strong>Hash in a Worker.</strong> Hashing a real file is hundreds of milliseconds of
+            straight-line CPU; on the main thread that is hundreds of milliseconds of frozen input.
+            There is deliberately no automatic fallback to main-thread hashing, because a silent
+            degrade looks fine on every small test file and freezes the editor on a real one.
+          </p>
+        </div>
+
+        <!-- ----------------------------------------------------------- -->
+        <h2 id="policy">6. Validate against a community policy</h2>
+        <p>
+          Validation is a pure function of the document plus context. It returns violations in a
+          <strong>fixed order</strong>, because that order decides what the user is told to fix first.
+        </p>
+
+        <pre><code>import { validatePolicy } from '@contribution/core';
+
+const violations = validatePolicy(document, policy, {
+  title,
+  fieldValues: { flair: 'Prose' },
+  incompleteMediaIds: uploadsStillRunning,
+  mediaSizes: {},
+});
+
+const canPublish = violations.every((v) =&gt; !v.blocking);</code></pre>
+
+        <p>
+          Run it off the typing path and publish to React only when the result actually changes —
+          typing a character inside an already-valid draft produces an identical list, so it should
+          cost no React work at all.
+        </p>
+
+        <!-- ----------------------------------------------------------- -->
+        <h2 id="prove">7. Prove it in your own app</h2>
+        <p>
+          The claim “React is not in the typing loop” is worth exactly as much as your ability to
+          check it. Publish a render counter and assert on it:
+        </p>
+
+        <pre><code>export function useRenderCount(name: string): number {
+  const count = useRef(0);
+  count.current += 1;
+  document.documentElement.setAttribute(`data-renders-${name}`, String(count.current));
+  return count.current;
+}</code></pre>
+
+        <pre><code>// Playwright
+const before = Number(await page.getAttribute('html', 'data-renders-toolbar'));
+await page.keyboard.type('twenty characters ok');
+const after = Number(await page.getAttribute('html', 'data-renders-toolbar'));
+expect(after - before).toBe(0);</code></pre>
+
+        <p>
+          Then assert the other direction too — move the caret into bold text and require the count to
+          <em>increase</em>. A subscription to nothing satisfies the first test perfectly.
+        </p>
+
+        <p>
+          There is also a hot-path guard worth copying: spy on <code>fetch</code>,
+          <code>indexedDB.open</code> and <code>JSON.stringify</code>, type one character, and assert
+          none of them were called. It is the cheapest possible protection against someone
+          accidentally putting a network call behind a keystroke.
+        </p>
+
+        <!-- ----------------------------------------------------------- -->
+        <h2 id="rules">8. Rules worth not breaking</h2>
+        <ul>
+          <li>
+            <strong>Do not render React children into the editor host.</strong> The editor owns that
+            subtree.
+          </li>
+          <li>
+            <strong>Subscribe to slices, not snapshots</strong> — and give object slices a structural
+            <code>equals</code>, or the selector buys you nothing.
+          </li>
+          <li>
+            <strong><code>preventDefault()</code> on <code>onMouseDown</code></strong> for any control
+            that acts on the selection, or the click steals focus first.
+          </li>
+          <li>
+            <strong>Everything non-essential goes after paint.</strong> Persistence, sync,
+            recommendations and analytics all attach to <code>onOperations</code>, never to the input
+            event.
+          </li>
+          <li>
+            <strong>Mint ids outside core.</strong> <code>apply()</code> is pure so that replay and
+            undo are deterministic; an id generated inside it would break both.
+          </li>
+          <li>
+            <strong>Progress and status are not document state.</strong> If it should not be undoable,
+            it does not belong in the document.
+          </li>
+        </ul>
+
+        <div class="note">
+          <p>
+            <strong>Honest scope.</strong> The editing surface here is deliberately small, and IME
+            composition is untested. For production, the recommendation in the repository's own
+            tradeoffs document is to keep this architecture and put a mature editor library
+            underneath it — the durable value is the operation log, the offline queue, the upload
+            state machine, the policy contracts and the measurement harness, not the text surface.
+          </p>
+        </div>
+
+        <div class="cta" style="margin-top: 40px">
+          <a class="button button--primary" href="./app/">Open the live demo</a>
+          <a class="button" href="https://github.com/schulerj89/contribution-core">Read the source</a>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <p>A technical architecture prototype, built to be measured rather than demoed.</p>
+        <p class="links">
+          <a href="./">Overview</a>
+          <a href="https://github.com/schulerj89/contribution-core/blob/main/docs/ARCHITECTURE.md">Architecture</a>
+          <a href="https://github.com/schulerj89/contribution-core/blob/main/docs/PERFORMANCE.md">Performance</a>
+          <a href="https://github.com/schulerj89/contribution-core/blob/main/docs/TRADEOFFS.md">Tradeoffs</a>
+          <a href="https://github.com/schulerj89/contribution-core/blob/main/docs/TESTING.md">Testing</a>
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

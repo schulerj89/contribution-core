@@ -21,7 +21,7 @@ approximately none of these.
 **Mitigation.** Scope is capped hard: paragraphs, headings, bold, italic, links,
 media. No lists, tables, nesting, or collaborative cursors.
 
-**Production recommendation, stated plainly.** For a real product at Reddit's
+**Production recommendation, stated plainly.** For a real product at serious
 scale, use ProseMirror or Lexical for the document model and rendering, and keep
 the *surrounding* architecture from this prototype — the operation log, the
 offline queue, the media FSM, the policy contracts, the measurement harness.
