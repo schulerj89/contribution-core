@@ -453,7 +453,7 @@ test.describe('community recommendations', () => {
 
     const items = page.locator('.community__item');
     await expect(items.first()).toBeVisible({ timeout: 5000 });
-    await expect(items.first()).toContainText('r/Kayaking');
+    await expect(items.first()).toContainText('Kayaking');
 
     // Reasons are non-empty BY CONTRACT — an unexplained suggestion is not
     // actionable. Structural in the type; asserted here in the rendered UI.
@@ -510,7 +510,7 @@ test.describe('community recommendations', () => {
     await expect(rust).toBeVisible({ timeout: 5000 });
     await rust.click();
 
-    // r/rust requires a flair, and nothing has been chosen yet.
+    // Rust requires a flair, and nothing has been chosen yet.
     await expect(page.locator('.policy')).toBeVisible();
     await expect(page.locator('[data-violation="REQUIRED_FIELD_MISSING"]')).toBeVisible();
     await expect(page.locator('.policy__blocked')).toBeVisible();

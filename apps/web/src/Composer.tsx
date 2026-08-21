@@ -493,16 +493,25 @@ export function Composer() {
   }, []);
 
   return (
-    <>
-      <Toolbar editor={wiring?.editor ?? null} />
-      <div
-        ref={hostRef}
-        className="composer"
-        spellCheck
-        suppressContentEditableWarning
-        // No children, ever. React must not own this subtree.
-      />
-      <Stats editor={wiring?.editor ?? null} store={wiring?.store ?? null} recovery={recovery} />
+    /* Two columns on a wide screen: the surface the user types into on the
+       left, everything that reacts to it on the right. Stacked below 1100px.
+       The split is not only cosmetic — it puts the latency-critical surface and
+       the latency-tolerant panels side by side, which is the argument the whole
+       prototype is making. */
+    <div className="workspace">
+      <div className="workspace__main">
+        <Toolbar editor={wiring?.editor ?? null} />
+        <div
+          ref={hostRef}
+          className="composer"
+          spellCheck
+          suppressContentEditableWarning
+          // No children, ever. React must not own this subtree.
+        />
+        <Stats editor={wiring?.editor ?? null} store={wiring?.store ?? null} recovery={recovery} />
+      </div>
+
+      <aside className="workspace__side">
       <SyncPanel
         sync={wiring?.sync ?? null}
         transport={wiring?.transport ?? null}
@@ -575,7 +584,8 @@ export function Composer() {
         }}
       />
       <MetricsPanel collector={wiring?.collector ?? null} editor={wiring?.editor ?? null} />
-    </>
+      </aside>
+    </div>
   );
 }
 

@@ -22,9 +22,40 @@ body {
 }
 
 .shell {
-  max-width: 720px;
+  max-width: 1240px;
   margin: 0 auto;
   padding: 48px 24px 64px;
+}
+
+/* --- workspace ----------------------------------------------------------- */
+
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 20px;
+  align-items: start;
+}
+
+.workspace__main {
+  position: sticky;
+  top: 24px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.workspace__side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* One column when there is not room for two. The editor comes first either
+   way — the panels are the supporting cast. */
+@media (max-width: 1100px) {
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .workspace__main { position: static; }
 }
 
 .shell__header h1 {
@@ -167,7 +198,9 @@ code {
 }
 
 .composer {
-  min-height: 160px;
+  /* Viewport-relative so the editor keeps its presence on a tall screen
+     without becoming an absurd single text field on a short one. */
+  min-height: min(58vh, 560px);
   padding: 14px 16px;
   background: #0b0d12;
   border: 1px solid var(--border);
@@ -310,6 +343,9 @@ code {
   align-items: center;
   gap: 8px;
   padding: 3px 0;
+  /* Wrap, or the network buttons push the last control out of the panel
+     entirely once the column is narrower than the row. */
+  flex-wrap: wrap;
 }
 
 .sync__label {
@@ -341,6 +377,7 @@ code {
 }
 
 .sync button {
+  white-space: nowrap;
   padding: 3px 9px;
   background: transparent;
   color: var(--muted);

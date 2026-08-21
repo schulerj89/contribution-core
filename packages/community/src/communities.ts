@@ -55,7 +55,7 @@ const summary = (
 
 export const COMMUNITIES: readonly CommunityRecord[] = [
   {
-    summary: summary('rust', 'r/rust', 312_000, 'Systems programming in Rust.'),
+    summary: summary('rust', 'Rust', 312_000, 'Systems programming in Rust.'),
     affinities: ['rust', 'borrow', 'lifetime', 'cargo', 'ownership', 'crate', 'async'],
     member: true,
     activity: 0.9,
@@ -72,7 +72,7 @@ export const COMMUNITIES: readonly CommunityRecord[] = [
     },
   },
   {
-    summary: summary('typescript', 'r/typescript', 198_000, 'TypeScript, types, and tooling.'),
+    summary: summary('typescript', 'TypeScript', 198_000, 'TypeScript, types, and tooling.'),
     affinities: ['typescript', 'types', 'generic', 'tsconfig', 'inference', 'compiler'],
     member: true,
     activity: 0.8,
@@ -83,14 +83,14 @@ export const COMMUNITIES: readonly CommunityRecord[] = [
     },
   },
   {
-    summary: summary('webdev', 'r/webdev', 2_100_000, 'Everything web development.'),
+    summary: summary('webdev', 'Web Development', 2_100_000, 'Everything web development.'),
     affinities: ['web', 'browser', 'css', 'html', 'react', 'frontend', 'editor', 'dom'],
     member: false,
     activity: 1,
     policy: basePolicy('webdev'),
   },
   {
-    summary: summary('photography', 'r/photography', 4_500_000, 'Photos and the craft behind them.'),
+    summary: summary('photography', 'Photography', 4_500_000, 'Photos and the craft behind them.'),
     affinities: ['photo', 'camera', 'lens', 'portrait', 'landscape', 'exposure'],
     member: false,
     activity: 0.7,
@@ -106,7 +106,7 @@ export const COMMUNITIES: readonly CommunityRecord[] = [
     },
   },
   {
-    summary: summary('writing', 'r/writing', 1_800_000, 'Craft, process, and critique.'),
+    summary: summary('writing', 'Writing', 1_800_000, 'Craft, process, and critique.'),
     affinities: ['writing', 'story', 'draft', 'prose', 'character', 'novel', 'essay'],
     member: true,
     activity: 0.6,
@@ -122,7 +122,7 @@ export const COMMUNITIES: readonly CommunityRecord[] = [
     },
   },
   {
-    summary: summary('askprogramming', 'r/AskProgramming', 420_000, 'Programming questions.'),
+    summary: summary('askprogramming', 'Ask Programming', 420_000, 'Programming questions.'),
     affinities: ['question', 'help', 'error', 'debug', 'why', 'problem', 'stuck'],
     member: false,
     activity: 0.75,
@@ -133,7 +133,7 @@ export const COMMUNITIES: readonly CommunityRecord[] = [
     },
   },
   {
-    summary: summary('performance', 'r/PerformanceEngineering', 47_000, 'Latency, profiling, throughput.'),
+    summary: summary('performance', 'Performance Engineering', 47_000, 'Latency, profiling, throughput.'),
     affinities: ['latency', 'performance', 'profiling', 'benchmark', 'frame', 'measure', 'optimize'],
     member: true,
     activity: 0.4,
@@ -145,14 +145,14 @@ export const COMMUNITIES: readonly CommunityRecord[] = [
     },
   },
   {
-    summary: summary('offlinefirst', 'r/offlinefirst', 12_000, 'Local-first and offline-tolerant software.'),
+    summary: summary('offlinefirst', 'Offline First', 12_000, 'Local-first and offline-tolerant software.'),
     affinities: ['offline', 'sync', 'crdt', 'local', 'replication', 'conflict', 'indexeddb'],
     member: false,
     activity: 0.3,
     policy: basePolicy('offlinefirst'),
   },
   {
-    summary: summary('accessibility', 'r/accessibility', 88_000, 'Accessible design and development.'),
+    summary: summary('accessibility', 'Accessibility', 88_000, 'Accessible design and development.'),
     affinities: ['accessibility', 'screen', 'reader', 'aria', 'contrast', 'keyboard'],
     member: false,
     activity: 0.35,
@@ -163,21 +163,21 @@ export const COMMUNITIES: readonly CommunityRecord[] = [
     },
   },
   {
-    summary: summary('cooking', 'r/Cooking', 3_900_000, 'Recipes and technique.'),
+    summary: summary('cooking', 'Cooking', 3_900_000, 'Recipes and technique.'),
     affinities: ['recipe', 'cook', 'bake', 'kitchen', 'flavour', 'flavor', 'dinner'],
     member: false,
     activity: 0.9,
     policy: basePolicy('cooking'),
   },
   {
-    summary: summary('kayaking', 'r/Kayaking', 61_000, 'Paddling, gear, and rivers.'),
+    summary: summary('kayaking', 'Kayaking', 61_000, 'Paddling, gear, and rivers.'),
     affinities: ['kayak', 'kayaking', 'paddle', 'river', 'rapids', 'boat'],
     member: false,
     activity: 0.2,
     policy: basePolicy('kayaking'),
   },
   {
-    summary: summary('casualconversation', 'r/CasualConversation', 2_400_000, 'Friendly, low-stakes chat.'),
+    summary: summary('casualconversation', 'Casual Conversation', 2_400_000, 'Friendly, low-stakes chat.'),
     // Deliberately affinity-free: the fallback when nothing else matches, so
     // the panel is never empty on a blank draft.
     affinities: [],

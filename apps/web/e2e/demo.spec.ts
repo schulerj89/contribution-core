@@ -160,7 +160,7 @@ test.describe('the 90-second demo', () => {
     await expect(publish).toBeEnabled();
     await publish.click();
 
-    await expect(page.locator('[data-publish-state="published"]')).toContainText('r/Kayaking', {
+    await expect(page.locator('[data-publish-state="published"]')).toContainText('Kayaking', {
       timeout: 10_000,
     });
   });

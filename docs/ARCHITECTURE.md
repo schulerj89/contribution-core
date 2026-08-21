@@ -534,7 +534,7 @@ in the app is the interim signal.
 Full detail in **[docs/TRADEOFFS.md](./TRADEOFFS.md)**. The ones that could
 actually sink this:
 
-1. **Custom editor instead of ProseMirror/Lexical.** We are deliberately
+1. **Custom editor instead of ProseMirroLexical.** We are deliberately
    rebuilding a small slice of a solved problem. Justified *only* because the
    prototype's purpose is to expose the latency and architecture decisions that
    a library would hide. The cost is real and compounding: IME composition,

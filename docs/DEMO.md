@@ -57,7 +57,7 @@ Note what it does **not** send: the service receives a bounded
 
 **0:35 — Satisfy the community's requirements.**
 
-Pick **r/Kayaking**. A checklist appears; **Publish is disabled** with a reason.
+Pick **Kayaking**. A checklist appears; **Publish is disabled** with a reason.
 Type a title and watch the requirement clear.
 
 > "Validation is a pure function in `core`, so it produces byte-identical

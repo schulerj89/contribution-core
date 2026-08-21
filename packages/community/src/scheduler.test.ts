@@ -189,7 +189,7 @@ describe('P4 — supersede aborts', () => {
     await h.settle();
 
     const names = h.scheduler.getState().candidates.map((c) => c.community.name);
-    expect(names[0], 'a stale response won the race').toBe('r/Kayaking');
+    expect(names[0], 'a stale response won the race').toBe('Kayaking');
   });
 
   it('aborts on dispose', () => {
@@ -272,19 +272,19 @@ describe('candidates', () => {
       return h.scheduler.getState().candidates.map((c) => c.community.name);
     };
     const first = await run();
-    expect(first[0]).toBe('r/Kayaking');
+    expect(first[0]).toBe('Kayaking');
     expect(await run(), 'ranking was not deterministic').toEqual(first);
   });
 
   it('never suggests a community that cannot accept what was written', async () => {
-    // r/photography is image-only; a text draft must not be offered there.
+    // Photography is image-only; a text draft must not be offered there.
     const h = harness();
     h.scheduler.documentChanged(doc('camera lens portrait exposure landscape'), null);
     h.tick(RECOMMENDATION_DEBOUNCE_MS);
     await h.settle();
 
     const names = h.scheduler.getState().candidates.map((c) => c.community.name);
-    expect(names).not.toContain('r/photography');
+    expect(names).not.toContain('Photography');
   });
 
   it('selecting a candidate uses the policy it already carries', async () => {
