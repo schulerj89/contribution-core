@@ -155,14 +155,30 @@ listed as a risk rather than buried.
 
 For an insert into a document with `B` blocks, edited block of `S` spans:
 
-| Step | Cost |
-| --- | --- |
-| Adapter | `O(1)` |
-| `apply` — locate block | `O(B)` linear scan, **position-dependent** |
-| `apply` — rebuild spans | `O(S)` |
-| `apply` — copy block array | `O(B)` reference copy |
-| DOM patch | `O(S)` for the edited block, `O(1)` blocks visited |
-| Selection restore | `O(1)` |
+| Step | Cost | Share of the task at 50K |
+| --- | --- | --- |
+| Adapter (`toOperations`) | `O(1)` | small |
+| `apply` — locate block | `O(B)` linear scan, **position-dependent** | — |
+| `apply` — rebuild spans | `O(S)` | — |
+| `apply` — copy block array | `O(B)` reference copy | `apply` total ≈ 0.2 ms |
+| DOM patch | `O(S)` for the edited block, `O(1)` blocks visited | ≈ 1.0 ms |
+| **Selection restore** | `O(1)` — and the **largest single cost** | ≈ 0.5 ms |
+| `buildSnapshot` — locate block again | `O(B)` linear scan | — |
+| everything else in the task | | remainder of ≈ 4.5 ms P99 |
+
+This table was previously three rows shorter and implied `apply` + patch were
+the task. They are about a quarter of it. Two corrections worth stating
+plainly, both from an independent audit:
+
+- **Selection restore is `O(1)` and still the most expensive step.**
+  `Selection.setBaseAndExtent` profiles as the single largest JS cost of a
+  keystroke. Complexity class and cost are not the same thing, and listing only
+  the former hid it.
+- **The input task performs at least TWO `O(B)` scans**, not one. `apply`
+  scans once (fixed at Milestone 2), and then `buildSnapshot` scans again to
+  find the block under the caret. A third happens on every `selectionchange`.
+  The claim "each operation now scans once" below is true of `apply` and false
+  of the task.
 
 ### Measured
 
@@ -190,7 +206,8 @@ estimate hid:
 
 An earlier version was ~2× worse again: `apply` ran the scan two to four times
 per operation (`findBlockIndex`, then `getTextBlock` scanning again). That is
-fixed; each operation now scans once.
+fixed; **`apply` now scans once** — though the input task as a whole still does
+not, as noted above.
 
 **Deferred, deliberately.** The remaining fix is a `Map<BlockId, index>` built
 alongside `blocks`, which would make lookup `O(1)` and leave only the `O(B)`

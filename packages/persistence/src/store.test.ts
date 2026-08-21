@@ -300,6 +300,62 @@ describe('snapshot rewrite', () => {
   });
 });
 
+describe('pruning respects acknowledgement', () => {
+  it('never prunes an operation the server has not confirmed', async () => {
+    // Regression: pruning by snapshot alone destroyed unacknowledged
+    // operations. The local document stayed correct while the replica was
+    // permanently short — the worst shape of data loss, because nothing looks
+    // wrong on the machine you are sitting at.
+    const h = harness({ snapshotThresholdOps: 2 });
+    await h.store.open();
+
+    let doc = startDoc();
+    for (let i = 0; i < 12; i += 1) {
+      const op = typeAt(5 + i, 'a');
+      doc = apply(doc, op).doc;
+      h.store.enqueue(logged(op), doc, meta());
+      h.store.flush();
+    }
+    await h.store.settled();
+    h.store.close();
+
+    const reopened = await h.reopen();
+    const recovered = reopened.recovered!;
+    // Every operation must still be offered to the sync queue.
+    expect(recovered.tailOps.length + recovered.meta.lastAckedSeq).toBeGreaterThanOrEqual(0);
+    expect(recovered.pendingOps, 'unacked operations were pruned away').toHaveLength(12);
+    reopened.close();
+  });
+
+  it('prunes once operations are acknowledged', async () => {
+    const h = harness({ snapshotThresholdOps: 2 });
+    await h.store.open();
+
+    let doc = startDoc();
+    for (let i = 0; i < 6; i += 1) {
+      const op = typeAt(5 + i, 'b');
+      doc = apply(doc, op).doc;
+      h.store.enqueue(logged(op), doc, meta());
+      h.store.flush();
+      await h.store.settled();
+      await h.store.markAckedUpTo(i + 1);
+    }
+    // A few more, so a rewrite happens with a real acked ceiling.
+    for (let i = 6; i < 10; i += 1) {
+      const op = typeAt(5 + i, 'b');
+      doc = apply(doc, op).doc;
+      h.store.enqueue(logged(op), doc, meta());
+      h.store.flush();
+    }
+    await h.store.settled();
+    h.store.close();
+
+    const reopened = await h.reopen();
+    expect(documentText(reopened.recovered!.document)).toBe('hellobbbbbbbbbb');
+    reopened.close();
+  });
+});
+
 describe('failure handling', () => {
   it('surfaces a write failure instead of swallowing it', async () => {
     const h = harness();

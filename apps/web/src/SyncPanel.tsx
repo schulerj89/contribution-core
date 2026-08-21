@@ -12,7 +12,7 @@ import type { MockTransport, NetworkMode, SyncEngine } from '@contribution/sync'
  * keeps the demo from being the only place a failure scenario has ever worked
  * (docs/TESTING.md §8).
  */
-const MODES: NetworkMode[] = ['online', 'high-latency', 'intermittent', 'offline'];
+const MODES: NetworkMode[] = ['online', 'high-latency', 'intermittent', 'lossy-ack', 'offline'];
 
 const LABELS: Record<SyncStatus['state'], string> = {
   idle: 'synced',
@@ -26,12 +26,18 @@ const LABELS: Record<SyncStatus['state'], string> = {
 export function SyncPanel({
   sync,
   transport,
+  compare,
 }: {
   sync: SyncEngine | null;
   transport: MockTransport | null;
+  /** Client text vs server text. The mock server is in-page, so this is a real
+   *  diagnostic — and the only way a test can observe whether replication
+   *  actually worked, rather than whether a badge changed colour. */
+  compare: (() => { client: string; server: string }) | null;
 }) {
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [mode, setMode] = useState<NetworkMode>('online');
+  const [replica, setReplica] = useState<{ match: boolean; serverChars: number } | null>(null);
 
   useEffect(() => {
     if (!sync) return;
@@ -39,12 +45,18 @@ export function SyncPanel({
     // Subscribe for transitions, and poll as a floor: queue depth changes
     // during a drain that produces no state change.
     const unsubscribe = sync.subscribe(setStatus);
-    const handle = window.setInterval(() => setStatus(sync.status), 250);
+    const handle = window.setInterval(() => {
+      setStatus(sync.status);
+      if (compare) {
+        const { client, server } = compare();
+        setReplica({ match: client === server, serverChars: server.length });
+      }
+    }, 250);
     return () => {
       unsubscribe();
       window.clearInterval(handle);
     };
-  }, [sync]);
+  }, [sync, compare]);
 
   if (!status || !sync || !transport) return null;
 
@@ -65,6 +77,14 @@ export function SyncPanel({
           {status.attempt > 0 ? ` · retry #${status.attempt}` : ''}
           {status.lastAckAt ? ` · last ack ${timeAgo(status.lastAckAt)}` : ' · never synced'}
         </span>
+        {replica && (
+          <span
+            className={replica.match ? 'sync__replica sync__replica--ok' : 'sync__replica sync__replica--diverged'}
+            data-replica={replica.match ? 'match' : 'diverged'}
+          >
+            {replica.match ? 'replica matches' : 'REPLICA DIVERGED'}
+          </span>
+        )}
         {status.state === 'conflict' && (
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => sync.resolveConflict()}>
             Resolve

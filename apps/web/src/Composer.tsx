@@ -16,6 +16,7 @@ import {
   asOpId,
   createDocument,
   createParagraph,
+  documentText,
 } from '@contribution/core';
 import type { BlockId, ContributionDocument } from '@contribution/core';
 import { MetricsPanel } from './Metrics.js';
@@ -37,11 +38,14 @@ import { SyncPanel } from './SyncPanel.js';
 const DRAFT_ID = asDraftId('draft-1');
 
 /**
- * Stable per-installation id.
+ * Stable per-installation id, used for attribution only.
  *
- * Persisted so a reopened tab keeps its identity: operation ids are the unit of
- * sync idempotency, and a client that reintroduces itself under a new name on
- * every load would defeat server-side deduplication.
+ * NOT part of operation id generation. It was, and that was a data-corruption
+ * bug: `clientId` persists across reloads but the per-session counter resets to
+ * zero, so every session emitted `client-xxx-1, -2, -3…` and a server that
+ * deduplicates by `opId` — which is the whole idempotency mechanism — discarded
+ * every post-refresh operation as a replay. Measured: text typed after a reload
+ * never reached the server, under a "synced" badge.
  */
 const CLIENT_ID = asClientId(
   localStorage.getItem('contribution.clientId') ??
@@ -51,6 +55,12 @@ const CLIENT_ID = asClientId(
       return id;
     })(),
 );
+
+/** Collision-proof across sessions, tabs, and devices. */
+const newOpId = (): string =>
+  typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${CLIENT_ID}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
 const FRESH_DOCUMENT = (): ContributionDocument =>
   createDocument(asDocumentId('draft-1'), [
@@ -64,6 +74,7 @@ interface Wiring {
   readonly store: IndexedDbDraftStore;
   readonly sync: SyncEngine;
   readonly transport: MockTransport;
+  readonly compare: () => { client: string; server: string };
 }
 
 interface RecoveryState {
@@ -127,17 +138,19 @@ export function Composer() {
         const handle = window.setTimeout(callback, delayMs);
         return () => window.clearTimeout(handle);
       },
-      // Acknowledged operations are marked in IndexedDB so recovery stops
-      // handing them back to the queue.
-      onAcked: (opIds, serverVersion) => {
-        void opIds;
-        void serverVersion;
+      // Actually mark them. This was `void opIds; void serverVersion;` under a
+      // comment claiming otherwise — so nothing was ever acknowledged, every
+      // reload re-pushed the entire log, and the acked flag could not protect
+      // anything from pruning.
+      onAcked: (opIds) => {
+        void store.markAckedIds(opIds).catch((error: unknown) => {
+          console.error('[persistence] markAcked failed', error);
+        });
       },
     });
     sync.start();
 
     let sequence = 0;
-    let clientSeq = 0;
     const editor = new ContributionEditor({
       host,
       initialDocument: FRESH_DOCUMENT(),
@@ -148,6 +161,10 @@ export function Composer() {
         onInputEnd: (timing) => {
           collector.recordApply(timing.applyMs);
           collector.recordPatch(timing.patchMs);
+          // The whole task, not just the two steps the cost model happened to
+          // name. This was dropped, so the stated target had never been
+          // measured.
+          collector.recordInputTask(timing.taskMs);
         },
         // Runs AFTER paint. This is the seam the hot-path guard protects: the
         // editor knows nothing about IndexedDB, and persistence never sees a
@@ -155,16 +172,21 @@ export function Composer() {
         onOperations: (ops, doc) => {
           for (const op of ops) {
             const logged = {
-              opId: asOpId(`${CLIENT_ID}-${(clientSeq += 1)}`),
+              // Globally unique, not per-session sequential. An opId must
+              // never repeat across sessions or deduplication turns into
+              // silent data loss.
+              opId: asOpId(newOpId()),
               clientId: CLIENT_ID,
               seq: 0, // assigned by the store
               baseVersion: doc.version,
               op,
               createdAt: Date.now(),
             };
-            // Local durability FIRST, then the network. The local store is
-            // canonical; sync is replication (docs/OFFLINE-SYNC.md).
-            sync.enqueue(logged);
+            // Local durability FIRST, then the network: the local store is
+            // canonical and sync is replication (docs/OFFLINE-SYNC.md). The
+            // comment used to say this while the calls were the other way
+            // round — harmless in practice, since both are synchronous
+            // in-memory appends, but the ordering should match the claim.
             store.enqueue(
               logged,
               doc,
@@ -176,6 +198,7 @@ export function Composer() {
                 targetCommunityId: null,
               },
             );
+            sync.enqueue(logged);
           }
         },
       },
@@ -189,7 +212,18 @@ export function Composer() {
       frameHandle = requestAnimationFrame(onFrame);
     });
 
-    setWiring({ editor, collector, store, sync, transport });
+    setWiring({
+      editor,
+      collector,
+      store,
+      sync,
+      transport,
+      // O(document); called from the panel's 250ms poll, never per keystroke.
+      compare: () => ({
+        client: documentText(editor.getDocument()),
+        server: documentText(server.snapshot()),
+      }),
+    });
 
     // Recovery is async, so the editor mounts with a fresh document and is
     // replaced once storage answers. Doing it the other way round — waiting
@@ -210,14 +244,23 @@ export function Composer() {
         }
 
         editor.replaceDocument(recovered.document);
-        // Re-baseline: the recovered document is the state the pending
-        // operations were authored against, minus those operations. Replaying
-        // them onto the recovered document itself would double-apply, so the
-        // baseline is the document as the server would have had it.
-        server.setBaseline(recovered.document);
-        // Operations that were durable but never acknowledged are owed to the
-        // server exactly like fresh ones.
-        sync.restore(recovered.pendingOps);
+
+        // Baseline is the SNAPSHOT, not the recovered document.
+        //
+        // `recovered.document` is snapshot + tail already replayed. Using it as
+        // the baseline and then resending the tail applies every one of those
+        // operations twice — measured as the server holding
+        // "OFFLINE OFFLINE" for a client showing "OFFLINE".
+        //
+        // Snapshot + tail is self-consistent: the server starts where the
+        // snapshot starts and receives exactly the operations that took the
+        // client from there to here.
+        server.setBaseline(recovered.snapshotDocument);
+
+        // The WHOLE tail, not just the unacknowledged part. Resending an
+        // operation the server already has is free (that is what opId
+        // deduplication is for); failing to resend one it never got loses it.
+        sync.restore(recovered.tailOps);
         setRecovery({
           replayedOps: recovered.replayedOpCount,
           pendingOps: recovered.pendingOps.length,
@@ -227,7 +270,9 @@ export function Composer() {
         // A draft that will not load must be loud, not silently replaced by an
         // empty one — that is indistinguishable from losing the user's work.
         console.error('[persistence] recovery failed', error);
-        setRecovery({ error: String(error) });
+        // Guarded: without this a torn-down store paints "recovery failed" into
+        // a live component after the effect has been cleaned up.
+        if (!cancelled) setRecovery({ error: String(error) });
       });
 
     // The last line of defence for the batching window: on tab hide there may
@@ -261,7 +306,11 @@ export function Composer() {
         // No children, ever. React must not own this subtree.
       />
       <Stats editor={wiring?.editor ?? null} store={wiring?.store ?? null} recovery={recovery} />
-      <SyncPanel sync={wiring?.sync ?? null} transport={wiring?.transport ?? null} />
+      <SyncPanel
+        sync={wiring?.sync ?? null}
+        transport={wiring?.transport ?? null}
+        compare={wiring?.compare ?? null}
+      />
       <MetricsPanel collector={wiring?.collector ?? null} editor={wiring?.editor ?? null} />
     </>
   );

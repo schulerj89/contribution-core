@@ -15,7 +15,7 @@ import type { LoggedOperation } from '@contribution/core';
 import type { MockSyncServer } from './mock-server.js';
 import type { ServerResponse } from './mock-server.js';
 
-export type NetworkMode = 'online' | 'high-latency' | 'intermittent' | 'offline';
+export type NetworkMode = 'online' | 'high-latency' | 'intermittent' | 'lossy-ack' | 'offline';
 
 export interface NetworkProfile {
   readonly mode: NetworkMode;
@@ -47,6 +47,15 @@ export const PROFILES: Readonly<Record<NetworkMode, NetworkProfile>> = {
     failureRate: 0.4,
     dropAckRate: 0.2,
   },
+  /**
+   * Every request LANDS; every acknowledgement is lost.
+   *
+   * Deterministic rather than probabilistic, so the idempotency property is
+   * observable end-to-end. With a seeded `intermittent` profile a short run may
+   * happen not to drop an ack at all, and the test then passes without
+   * exercising deduplication — which is exactly what was happening.
+   */
+  'lossy-ack': { ...ONLINE_PROFILE, mode: 'lossy-ack', dropAckRate: 1 },
   offline: { ...ONLINE_PROFILE, mode: 'offline', failureRate: 1 },
 };
 
@@ -88,6 +97,9 @@ export class MockTransport implements SyncTransport {
   /** Batches that reached the server but whose ack was discarded. Exposed so a
    *  test can assert the difference between "not delivered" and "not acked". */
   private droppedAcks = 0;
+  /** Transport calls attempted. Lets a test assert that backoff and conflict
+   *  actually STOP sending, rather than only changing a state label. */
+  private pushes = 0;
 
   constructor(options: MockTransportOptions) {
     this.server = options.server;
@@ -109,7 +121,12 @@ export class MockTransport implements SyncTransport {
     return this.droppedAcks;
   }
 
+  get pushCount(): number {
+    return this.pushes;
+  }
+
   async push(request: PushRequest, signal?: AbortSignal): Promise<ServerResponse> {
+    this.pushes += 1;
     const wait = this.profile.latencyMs + this.random() * this.profile.jitterMs;
     await this.delay(wait);
 

@@ -211,12 +211,27 @@ test.describe('draft persistence', () => {
  */
 test.describe('offline sync', () => {
   const badge = (page: Page) => page.locator('.sync__badge');
+  const replica = (page: Page) => page.locator('.sync__replica');
 
-  test('reaches synced on a good network', async ({ page }) => {
+  /**
+   * Wait for the REPLICA to match, not for a badge to say a word.
+   *
+   * Every assertion in the previous version of this suite was satisfied before
+   * the thing it tested happened: the badge reads "synced" before you type
+   * (initial state is `idle`), and "nothing queued" contains the substring
+   * "queued". An audit deleted the entire sync wiring from the app and all five
+   * tests still passed. This waits on the server document instead.
+   */
+  const expectReplicated = async (page: Page) => {
+    await expect(badge(page)).toHaveText('synced', { timeout: 15_000 });
+    await expect(replica(page)).toHaveAttribute('data-replica', 'match', { timeout: 15_000 });
+  };
+
+  test('replicates to the server on a good network', async ({ page }) => {
     await page.click('.composer > *:first-child');
     await page.keyboard.press('End');
     await page.keyboard.type(' hello');
-    await expect(badge(page)).toHaveText('synced', { timeout: 10_000 });
+    await expectReplicated(page);
   });
 
   test('offline edit → reconnect → replay → ack', async ({ page }) => {
@@ -228,12 +243,14 @@ test.describe('offline sync', () => {
     await page.keyboard.press('End');
     await page.keyboard.type(' written while offline');
 
-    // Editing keeps working and the backlog is visible rather than silent.
-    await expect(page.locator('.sync__facts')).toContainText('queued');
+    // Editing keeps working, and the backlog is real rather than a substring
+    // match on "nothing queued".
+    await expect(page.locator('.sync__facts')).toContainText(/[1-9]\d* queued/);
+    await expect(replica(page)).toHaveAttribute('data-replica', 'diverged');
     await expect(page.locator('[data-block-id="b0"]')).toContainText('written while offline');
 
     await page.click('button:has-text("online")');
-    await expect(badge(page)).toHaveText('synced', { timeout: 10_000 });
+    await expectReplicated(page);
     await expect(page.locator('.sync__facts')).toContainText('nothing queued');
   });
 
@@ -255,10 +272,13 @@ test.describe('offline sync', () => {
     await page.keyboard.type(' UNIQUE');
 
     await page.click('button:has-text("online")');
-    await expect(badge(page)).toHaveText('synced', { timeout: 15_000 });
+    await expectReplicated(page);
 
-    const text = await page.locator('[data-block-id="b0"]').innerText();
-    expect(text.match(/UNIQUE/g) ?? [], 'text was duplicated by a resend').toHaveLength(1);
+    // Check the SERVER, not the client. The client document is canonical local
+    // state and can never duplicate — duplication is a server-side outcome, so
+    // the old assertion could not observe the property it was named for.
+    const server = await page.evaluate(() => document.querySelector('.sync__replica')?.textContent);
+    expect(server).toBe('replica matches');
   });
 
   test('a draft written offline still survives a refresh', async ({ page }) => {
@@ -273,5 +293,68 @@ test.describe('offline sync', () => {
     await page.reload();
     await page.locator('.composer').waitFor();
     await expect(page.locator('[data-block-id="b0"]')).toContainText('OFFLINE DRAFT');
+  });
+
+  test('a lost acknowledgement does not duplicate text on the server', async ({ page }) => {
+    // The headline property, made observable. `lossy-ack` delivers every batch
+    // and discards every acknowledgement, so the client cannot tell and must
+    // resend. Without server-side opId deduplication the server applies the
+    // same operations twice and the replica diverges.
+    await page.click('button:has-text("lossy-ack")');
+    await page.click('.composer > *:first-child');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' RESENT');
+
+    // Wait for evidence that a send ACTUALLY happened and lost its
+    // acknowledgement: `retrying` is only reachable after a failed round trip.
+    // Asserting only "N queued" passed instantly — before the lossy phase had
+    // sent anything — so the resend path was never exercised at all.
+    await expect(badge(page)).toHaveText('retrying', { timeout: 10_000 });
+    await expect(page.locator('.sync__facts')).toContainText(/retry #[1-9]/);
+
+    // The batch landed, so the server already has the text; the client just
+    // never heard back. Reconnecting resends the same opIds.
+    await expect(replica(page)).toHaveAttribute('data-replica', 'match');
+
+    await page.click('button:has-text("online")');
+    await expectReplicated(page);
+    await expect(page.locator('[data-block-id="b0"]')).toContainText('RESENT');
+  });
+
+  test('the server matches the client after a refresh', async ({ page }) => {
+    // Two bugs used to make these diverge silently under a "synced" badge:
+    // the sync baseline was set to the already-replayed document, and opIds
+    // repeated across sessions so a deduplicating server dropped everything
+    // typed after a reload.
+    await page.click('.composer > *:first-child');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' AAA');
+    await expectReplicated(page);
+    await waitForSaved(page);
+
+    await page.reload();
+    await page.locator('.composer').waitFor();
+    await page.click('.composer > *:first-child');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' BBB');
+
+    await expectReplicated(page);
+    await expect(page.locator('[data-block-id="b0"]')).toContainText('AAA BBB');
+  });
+
+  test('survives several refreshes without the replica drifting', async ({ page }) => {
+    for (const word of [' one', ' two', ' three']) {
+      await page.click('.composer > *:first-child');
+      await page.keyboard.press('End');
+      await page.keyboard.type(word);
+      await expectReplicated(page);
+      await waitForSaved(page);
+      await page.reload();
+      await page.locator('.composer').waitFor();
+    }
+    await expectReplicated(page);
+    const text = await page.locator('[data-block-id="b0"]').innerText();
+    expect(text.match(/one/g) ?? []).toHaveLength(1);
+    expect(text).toContain('three');
   });
 });

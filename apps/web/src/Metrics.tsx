@@ -61,6 +61,7 @@ export function MetricsPanel({
 
       <MetricRow label="input→paint (A)" observation={methodA} />
       <MetricRow label="input→paint (B)" observation={methodB} />
+      <MetricRow label="input task" observation={present(snapshot.inputTaskDuration)} />
       <MetricRow label="apply()" observation={present(snapshot.applyDuration)} />
       <MetricRow label="DOM patch" observation={present(snapshot.domPatchDuration)} />
 
@@ -70,7 +71,9 @@ export function MetricsPanel({
         (it includes the ~8ms wait for vsync). A relative signal only.{' '}
         <strong>B</strong> — browser-reported input→presentation: the honest quantity, but
         rounded to 8ms. They bracket reality; they are never averaged. Watch{' '}
-        <code>apply()</code> and <code>DOM patch</code> for what this code actually costs.
+        <code>input task</code> for what this code actually costs per keystroke —{' '}
+        <code>apply()</code> and <code>DOM patch</code> are only part of it; selection
+        restore is the largest single piece.
       </p>
 
       <div className="metrics__facts">

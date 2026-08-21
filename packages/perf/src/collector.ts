@@ -36,6 +36,15 @@ export interface MetricsSnapshot {
   readonly inputToPaint: Readonly<Record<LatencyMethod, Observation<Distribution>>>;
   readonly applyDuration: Distribution;
   readonly domPatchDuration: Distribution;
+  /**
+   * The WHOLE synchronous input task: intent, apply, patch, selection restore.
+   *
+   * This is the number the "input task P99 < 2ms" target is stated over, and
+   * until now nothing recorded it — the target was marked as passing on a
+   * figure no run had produced, which PERFORMANCE.md's own rule #1 forbids.
+   * `apply` + `patch` account for well under half of it.
+   */
+  readonly inputTaskDuration: Distribution;
   readonly longTasks: Observation<LongTaskSummary>;
   readonly jsHeapBytes: Observation<number>;
   readonly framePacing: { frames: number; dropped: number; expectedIntervalMs: number };
@@ -66,6 +75,7 @@ export class MetricsCollector {
   private readonly framePacing = new FramePacingProbe();
   private readonly applyDuration = new DurationRecorder();
   private readonly patchDuration = new DurationRecorder();
+  private readonly taskDuration = new DurationRecorder();
   private readonly probeOverhead = new DurationRecorder(1024);
   private readonly now: () => number;
   private readonly view: typeof globalThis;
@@ -96,6 +106,10 @@ export class MetricsCollector {
     this.patchDuration.record(durationMs);
   }
 
+  recordInputTask(durationMs: number): void {
+    this.taskDuration.record(durationMs);
+  }
+
   recordProbeOverhead(durationMs: number): void {
     this.probeOverhead.record(durationMs);
   }
@@ -120,6 +134,7 @@ export class MetricsCollector {
       },
       applyDuration: this.applyDuration.distribution(),
       domPatchDuration: this.patchDuration.distribution(),
+      inputTaskDuration: this.taskDuration.distribution(),
       longTasks: this.longTasks.summary(),
       jsHeapBytes: readHeapBytes(this.view),
       framePacing: this.framePacing.summary(),
@@ -137,6 +152,7 @@ export class MetricsCollector {
     this.framePacing.reset();
     this.applyDuration.reset();
     this.patchDuration.reset();
+    this.taskDuration.reset();
     this.probeOverhead.reset();
   }
 

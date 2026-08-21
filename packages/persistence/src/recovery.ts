@@ -18,7 +18,25 @@ import type { DraftRecord, OpLogRecord } from './schema.js';
 export interface RecoveredDraft {
   readonly document: ContributionDocument;
   readonly meta: DraftRecord['meta'];
-  /** Replayed but not acknowledged — goes straight back on the sync queue. */
+  /**
+   * The snapshot BEFORE the tail was replayed.
+   *
+   * This is the only document in the recovery result that a sync baseline may
+   * safely be set to. `document` already contains `tailOps`, so using it as a
+   * baseline and then replaying the tail applies every operation twice.
+   */
+  readonly snapshotDocument: ContributionDocument;
+  /**
+   * The operations replayed on top of the snapshot, in order.
+   *
+   * All of them, not just the unacknowledged ones. Resending an operation the
+   * server already has is free — that is what `opId` deduplication is for —
+   * whereas failing to resend one the server never got loses it silently, and
+   * `acked` is unreliable precisely when it matters (a crash between the write
+   * and the acknowledgement).
+   */
+  readonly tailOps: readonly LoggedOperation[];
+  /** Unacknowledged subset, for reporting. */
   readonly pendingOps: readonly LoggedOperation[];
   /** Recorded so recovery cost is observable rather than guessed at. */
   readonly replayedOpCount: number;
@@ -65,6 +83,8 @@ export function recoverDraft(
 
   return {
     document,
+    snapshotDocument: snapshot,
+    tailOps: tail.map(toLoggedOperation),
     meta: record.meta,
     // Pending is by `acked`, NOT by position relative to the snapshot. An
     // operation can be acknowledged and still live in the tail.

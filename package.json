@@ -2,7 +2,7 @@
   "name": "contribution-core-prototype",
   "version": "0.1.0",
   "private": true,
-  "description": "Architecture prototype for a contribution composer: low-latency editor core, offline-first drafts, resumable media, community policy — with cross-platform behavioral contracts.",
+  "description": "Architecture prototype for a contribution composer: low-latency editor core, offline-first drafts, resumable media, community policy \u2014 with cross-platform behavioral contracts.",
   "type": "module",
   "packageManager": "pnpm@9.15.0",
   "engines": {
@@ -18,7 +18,7 @@
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "verify": "pnpm run check:boundaries && pnpm run typecheck && pnpm run lint && pnpm run test",
     "dev": "pnpm --filter @contribution/web run dev",
-    "bench": "pnpm --filter @contribution/perf run bench",
+    "bench": "node -e \"console.error('bench harness lands with Milestone 8; see docs/PERFORMANCE.md'); process.exit(1)\"",
     "e2e": "pnpm --filter @contribution/web run e2e"
   },
   "devDependencies": {

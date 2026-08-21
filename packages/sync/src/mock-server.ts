@@ -23,9 +23,20 @@ export type ServerResponse =
   | { readonly kind: 'conflict'; readonly serverVersion: number }
   | { readonly kind: 'error'; readonly retryable: boolean; readonly message: string };
 
+/** Retention window for deduplication, in operations. */
+const SEEN_CAPACITY = 50_000;
+
 export class MockSyncServer {
   private document: ContributionDocument;
-  /** Every opId ever accepted. The unit of idempotency. */
+  /**
+   * Every opId accepted, bounded.
+   *
+   * A real server would keep this in durable storage with a retention window.
+   * Here it is capped so a long demo session does not grow an unbounded set in
+   * the page — at the cost that an operation resent after more than
+   * SEEN_CAPACITY others would be applied twice. Stated because it is a
+   * property of the mock, not of the protocol.
+   */
   private readonly seen = new Set<string>();
   private applied = 0;
 
@@ -56,6 +67,10 @@ export class MockSyncServer {
         return { kind: 'error', retryable: false, message: `rejected ${entry.opId}: ${String(cause)}` };
       }
       this.seen.add(entry.opId);
+      if (this.seen.size > SEEN_CAPACITY) {
+        const oldest = this.seen.values().next().value;
+        if (oldest !== undefined) this.seen.delete(oldest);
+      }
       this.applied += 1;
       ackedOpIds.push(entry.opId);
     }

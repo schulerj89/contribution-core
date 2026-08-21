@@ -362,3 +362,12 @@ code {
   color: var(--muted);
   line-height: 1.5;
 }
+
+.sync__replica {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-family: ui-monospace, Menlo, monospace;
+  border: 1px solid var(--border);
+}
+.sync__replica--ok { color: var(--done); border-color: var(--done); }
+.sync__replica--diverged { color: #ff6b6b; border-color: #ff6b6b; font-weight: 600; }

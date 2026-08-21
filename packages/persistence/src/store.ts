@@ -51,6 +51,8 @@ export class IndexedDbDraftStore {
   private db: IDBDatabase | null = null;
   private seq = 0;
   private snapshotSeq = 0;
+  /** Highest sequence the server has confirmed. Pruning must never pass it. */
+  private lastAckedSeq = 0;
   private hasSnapshot = false;
   private loaded = false;
   private readonly preloadBuffer: LoggedOperation[] = [];
@@ -131,6 +133,7 @@ export class IndexedDbDraftStore {
     const recovered = recoverDraft(record, entries);
     this.seq = recovered.highestSeq;
     this.snapshotSeq = record.snapshotSeq;
+    this.lastAckedSeq = record.meta.lastAckedSeq;
     this.hasSnapshot = true;
     this.latestDocument = recovered.document;
     this.latestMeta = recovered.meta;
@@ -199,6 +202,48 @@ export class IndexedDbDraftStore {
   /** Resolves once every queued write has landed. Tests and teardown. */
   async settled(): Promise<void> {
     await this.writing;
+  }
+
+  /**
+   * Record that the server has these operations.
+   *
+   * Also advances `lastAckedSeq`, which is the CEILING on pruning: an entry
+   * that has not been acknowledged is the only remaining record that the server
+   * still needs it, so deleting it loses the operation permanently.
+   */
+  async markAckedUpTo(upToSeq: number): Promise<void> {
+    if (upToSeq > this.lastAckedSeq) this.lastAckedSeq = upToSeq;
+    await this.markAcked(upToSeq);
+  }
+
+  /** Mark specific operations acknowledged, by id. */
+  async markAckedIds(opIds: readonly string[]): Promise<void> {
+    if (opIds.length === 0) return;
+    const db = this.require();
+    const wanted = new Set(opIds);
+    const transaction = db.transaction(STORE_OPLOG, 'readwrite');
+    const store = transaction.objectStore(STORE_OPLOG);
+    const entries = await getAllFromIndex<OpLogRecord>(
+      store,
+      INDEX_OPLOG_BY_DRAFT,
+      IDBKeyRange.bound([this.draftId, -Infinity], [this.draftId, Infinity]),
+    );
+    let highest = this.lastAckedSeq;
+    for (const record of entries) {
+      if (!wanted.has(record.opId)) continue;
+      if (!record.acked) store.put({ ...record, acked: true });
+      if (record.seq > highest) highest = record.seq;
+    }
+    // Only advance the ceiling across a CONTIGUOUS acked prefix. A gap means an
+    // earlier operation is still owed, and pruning past it would delete it.
+    const ackedSeqs = new Set(
+      entries.filter((r) => r.acked || wanted.has(r.opId)).map((r) => r.seq),
+    );
+    let contiguous = this.lastAckedSeq;
+    while (ackedSeqs.has(contiguous + 1)) contiguous += 1;
+    this.lastAckedSeq = contiguous;
+    void highest;
+    await transactionDone(transaction);
   }
 
   async markAcked(upToSeq: number): Promise<void> {
@@ -328,12 +373,19 @@ export class IndexedDbDraftStore {
     await transactionDone(transaction);
 
     if (writeSnapshot) {
-      const pruneTo = this.snapshotSeq;
+      const previousSnapshot = this.snapshotSeq;
       this.snapshotSeq = highestSeq;
       this.hasSnapshot = true;
-      // Prune what the PREVIOUS snapshot covered, not the current one: entries
-      // up to `highestSeq` may still be unacked and are the sync queue's only
-      // record of them until Milestone 6 lands.
+
+      // Prune only what is BOTH folded into a previous snapshot AND confirmed
+      // by the server.
+      //
+      // Pruning by snapshot alone deleted unacknowledged operations, which are
+      // unrecoverable: the log is the only record that the server still needs
+      // them. Measured before this fix — 6 of 12 unacked operations destroyed
+      // by one rewrite, with a locally-correct document and a permanently
+      // short replica.
+      const pruneTo = Math.min(previousSnapshot, this.lastAckedSeq);
       if (pruneTo > 0) await this.pruneUpTo(pruneTo);
     }
   }

@@ -239,6 +239,63 @@ describe('P3 — a lost ack must not duplicate', () => {
   });
 });
 
+describe('multi-batch drains', () => {
+  // Regression: after the first ack the machine returns to `idle`, and `flush`
+  // from `idle` is a no-op. Every batch after the first therefore stayed in
+  // `idle` — reporting "synced" with work outstanding, and bypassing backoff.
+
+  it('reports a failure on a LATER batch, not just the first', async () => {
+    seq = 0;
+    const h = harness({ ...PROFILES.online, seed: 5 });
+    h.engine.start();
+    // Drain a first batch successfully, so the machine is back in `idle`.
+    for (let i = 0; i < 10; i += 1) h.engine.enqueue(op(`m${i}`));
+    await h.runPending(20);
+    expect(h.engine.status.state).toBe('idle');
+    expect(h.engine.pending()).toHaveLength(0);
+
+    // Now fail. This send starts from `idle`, which is the broken case.
+    h.transport.setProfile({ ...PROFILES.online, failureRate: 1 });
+    h.engine.enqueue(op('after-idle'));
+    await h.runPending(10);
+
+    expect(h.engine.status.state, 'reported idle while a later batch was failing').toBe('retrying');
+    expect(h.engine.pending().length).toBeGreaterThan(0);
+  });
+
+  it('never reports idle while operations are still owed', async () => {
+    seq = 0;
+    const h = harness({ ...PROFILES.online, failureRate: 0.5, seed: 11 });
+    h.engine.start();
+    for (let i = 0; i < 30; i += 1) h.engine.enqueue(op(`n${i}`));
+
+    const bad: string[] = [];
+    h.engine.subscribe((status) => {
+      if (status.state === 'idle' && status.queueDepth > 0) {
+        bad.push(`idle with ${status.queueDepth} queued`);
+      }
+    });
+    await h.runPending(60);
+
+    expect(bad, 'the UI would have shown "synced" with work outstanding').toEqual([]);
+  });
+
+  it('respects backoff instead of letting a keystroke re-enter the transport', async () => {
+    seq = 0;
+    const h = harness({ ...PROFILES.online, failureRate: 1 });
+    h.engine.start();
+    for (let i = 0; i < 12; i += 1) h.engine.enqueue(op(`b${i}`));
+    await h.runPending(4);
+    expect(h.engine.status.state).toBe('retrying');
+
+    const before = h.transport.pushCount;
+    // A keystroke arriving during backoff must not trigger an immediate send.
+    h.engine.enqueue(op('typed-during-backoff'));
+    await settle();
+    expect(h.transport.pushCount, 'a keystroke bypassed the backoff').toBe(before);
+  });
+});
+
 describe('retry and backoff', () => {
   it('backs off rather than spinning', async () => {
     seq = 0;
@@ -266,6 +323,47 @@ describe('retry and backoff', () => {
     expect(h.engine.status.state).toBe('idle');
   });
 
+  it('cancels a pending retry when the network comes back', async () => {
+    // A stale timer scheduled against the old connectivity state fires later
+    // against a machine that has moved on.
+    seq = 0;
+    const h = harness({ ...PROFILES.online, failureRate: 1 });
+    h.engine.start();
+    h.engine.enqueue(op('w'));
+    await h.runPending(3);
+    expect(h.timerCount()).toBeGreaterThan(0);
+
+    h.engine.setOnline(true);
+    expect(h.timerCount(), 'a stale retry stayed armed after reconnecting').toBe(0);
+
+    // And it must actually RECOVER. Asserting only the timer count was
+    // vacuous: cancelling the timer without re-announcing the queue left sync
+    // deadlocked in `retrying` with nothing scheduled to wake it.
+    h.transport.setProfile(PROFILES.online);
+    await h.runPending(20);
+    expect(h.engine.status.state, 'sync deadlocked after reconnecting').toBe('idle');
+    expect(h.engine.pending(), 'the backlog never drained').toHaveLength(0);
+  });
+
+  it('recovers from retrying when the network returns, without waiting out backoff', async () => {
+    seq = 0;
+    const h = harness({ ...PROFILES.online, failureRate: 1 });
+    h.engine.start();
+    for (let i = 0; i < 5; i += 1) h.engine.enqueue(op(`r${i}`));
+    await h.runPending(4);
+    expect(h.engine.status.state).toBe('retrying');
+
+    h.transport.setProfile(PROFILES.online);
+    h.engine.setOnline(true);
+    await settle();
+    await h.runPending(20);
+
+    expect(h.engine.status.state).toBe('idle');
+    expect(documentText(h.server.snapshot()).split(String.fromCharCode(10))).toEqual([
+      'r0', 'r1', 'r2', 'r3', 'r4',
+    ]);
+  });
+
   it('cancels a pending retry when the network drops', async () => {
     seq = 0;
     const h = harness({ ...PROFILES.online, failureRate: 1 });
@@ -276,6 +374,27 @@ describe('retry and backoff', () => {
 
     h.engine.setOnline(false);
     expect(h.timerCount(), 'a retry stayed armed while offline').toBe(0);
+  });
+});
+
+describe('conflict halts sending', () => {
+  it('stops calling the transport once conflicted', async () => {
+    // The existing conflict tests assert the STATE. A mutant that removed both
+    // guards and kept sending survived them.
+    seq = 0;
+    const h = harness();
+    h.engine.start();
+    const bad = op('dup');
+    h.engine.enqueue(bad);
+    await h.runPending(10);
+    h.engine.enqueue({ ...bad, opId: asOpId('op-collide') });
+    await h.runPending(10);
+    expect(h.engine.status.state).toBe('conflict');
+
+    const before = h.transport.pushCount;
+    h.engine.enqueue(op('after-conflict'));
+    await h.runPending(10);
+    expect(h.transport.pushCount, 'kept sending while conflicted').toBe(before);
   });
 });
 
@@ -365,7 +484,10 @@ describe('property — no loss under arbitrary network conditions', () => {
   it('every operation is either applied or still owed', async () => {
     await fc.assert(
       fc.asyncProperty(
-        fc.integer({ min: 1, max: 6 }),
+        // Must EXCEED maxBatchOps (8), or the multi-batch drain is never
+        // generated — which is precisely where the flush-from-idle bug lived,
+        // and why this property could not find it.
+        fc.integer({ min: 1, max: 25 }),
         fc.integer({ min: 0, max: 100 }).map((n) => n / 100),
         fc.integer({ min: 0, max: 100 }).map((n) => n / 100),
         fc.integer({ min: 1, max: 999 }),
@@ -378,6 +500,15 @@ describe('property — no loss under arbitrary network conditions', () => {
 
           const applied = h.server.appliedCount;
           const owed = h.engine.pending().length;
+
+          // Guard against the vacuous case: when the network eats everything,
+          // `owed === count` makes the inequality below trivially true. Assert
+          // the state is consistent with having tried.
+          if (owed === count && applied === 0) {
+            expect(['offline', 'idle', 'queued', 'sending', 'retrying', 'conflict']).toContain(
+              h.engine.status.state,
+            );
+          }
 
           // "No loss" is NOT `applied + owed === count`. Those sets OVERLAP: a
           // dropped acknowledgement leaves an operation applied on the server

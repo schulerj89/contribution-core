@@ -38,6 +38,9 @@ export class SyncEngine {
   private readonly listeners = new Set<(status: SyncStatus) => void>();
 
   private state: SyncState = 'idle';
+  /** Depth of `batchNotify` nesting, and whether a notification is owed. */
+  private notifyDepth = 0;
+  private notifyPending = false;
   private attempt = 0;
   private lastAckAt: number | null = null;
   private nextRetryAt: number | null = null;
@@ -103,11 +106,27 @@ export class SyncEngine {
   setOnline(online: boolean): void {
     this.dispatch({ type: 'connectivity', online });
     if (online) {
+      // Cancel any armed retry: it was scheduled against the old connectivity
+      // state, and leaving it running means a stale callback fires later
+      // against a machine that has moved on.
+      this.cancelRetry?.();
+      this.cancelRetry = null;
       this.attempt = 0;
       this.nextRetryAt = null;
-      // Coming back online: anything queued is owed again. The machine landed
-      // in `idle`, so tell it there is work.
-      if (this.queue.depth > 0) this.dispatch({ type: 'operationQueued' });
+
+      if (this.queue.depth > 0) {
+        // `retrying` needs a `flush`, not an `operationQueued`.
+        //
+        // Reconnecting from `retrying` is a no-op transition (connectivity only
+        // moves things OUT of `offline`), and `drain()` refuses to start while
+        // `retrying` so as not to defeat backoff. Cancelling the timer without
+        // this left sync deadlocked: no timer, no drain, queue never empties —
+        // observed as "retrying · 7 queued" forever after clicking online.
+        //
+        // `retrying + flush -> sending` is the legal edge, and it is the right
+        // meaning: reconnecting retries NOW instead of waiting out the backoff.
+        this.dispatch(this.state === 'retrying' ? { type: 'flush' } : { type: 'operationQueued' });
+      }
       void this.drain();
     } else {
       this.cancelRetry?.();
@@ -132,6 +151,8 @@ export class SyncEngine {
    */
   private async drain(): Promise<void> {
     if (this.draining || !this.running) return;
+    // `retrying` means a backoff timer is armed; entering here would send
+    // immediately and defeat it. `offline` and `conflict` are halts.
     if (this.state === 'offline' || this.state === 'conflict' || this.state === 'retrying') return;
     if (this.queue.depth === 0) return;
 
@@ -145,6 +166,13 @@ export class SyncEngine {
         const batch = this.queue.take(this.options.maxBatchOps ?? DEFAULT_MAX_BATCH);
         if (batch.length === 0) break;
 
+        // `flush` from `idle` is a no-op by design — the machine knows nothing
+        // about queue depth — so the engine announces the queue first. Without
+        // this, every batch after the first stayed in `idle`: a retryable error
+        // never reached `retrying`, a permanent one never reached `conflict`,
+        // and the backoff guard could not stop a keystroke re-entering the
+        // transport.
+        if (this.state === 'idle') this.dispatch({ type: 'operationQueued' });
         this.dispatch({ type: 'flush' });
         const response = await this.options.transport.push({
           ops: batch,
@@ -157,7 +185,23 @@ export class SyncEngine {
           this.lastAckAt = this.options.now();
           this.attempt = 0;
           this.nextRetryAt = null;
-          this.dispatch({ type: 'ack', opIds: response.ackedOpIds, serverVersion: response.serverVersion });
+
+          // Ack and re-announce as ONE observable step.
+          //
+          // `ack` returns the machine to `idle`, and if more work remains the
+          // very next thing that happens is `operationQueued`. Notifying in
+          // between publishes a status of `idle` with a non-empty queue — the
+          // UI reads "synced" while operations are still owed. Real, and
+          // measured at 15% of a reconnect window before this.
+          this.batchNotify(() => {
+            this.dispatch({
+              type: 'ack',
+              opIds: response.ackedOpIds,
+              serverVersion: response.serverVersion,
+            });
+            if (this.queue.depth > 0) this.dispatch({ type: 'operationQueued' });
+          });
+
           this.options.onAcked?.(response.ackedOpIds, response.serverVersion);
           continue;
         }
@@ -202,10 +246,12 @@ export class SyncEngine {
     this.cancelRetry = this.options.schedule(delay, () => {
       this.cancelRetry = null;
       if (!this.running || this.state === 'offline') return;
+      // Dispatch, never assign. An earlier version set `this.state = 'queued'`
+      // directly to get drain() past its `retrying` guard, which meant the
+      // state machine no longer described the engine's behaviour — the one
+      // thing a pure transition function is for. `retrying + flush -> sending`
+      // is a legal edge, and drain() re-announces the queue itself.
       this.dispatch({ type: 'flush' });
-      // `flush` moved us to `sending`; drain() refuses to start from there, so
-      // step back to `queued` and let the normal path run.
-      this.state = 'queued';
       void this.drain();
     });
   }
@@ -223,7 +269,29 @@ export class SyncEngine {
     return next;
   }
 
+  /** Run `fn` publishing at most one status update, after it completes. */
+  private batchNotify(fn: () => void): void {
+    this.notifyDepth += 1;
+    try {
+      fn();
+    } finally {
+      this.notifyDepth -= 1;
+      if (this.notifyDepth === 0 && this.notifyPending) {
+        this.notifyPending = false;
+        this.emit();
+      }
+    }
+  }
+
   private notify(): void {
+    if (this.notifyDepth > 0) {
+      this.notifyPending = true;
+      return;
+    }
+    this.emit();
+  }
+
+  private emit(): void {
     const status = this.status;
     for (const listener of this.listeners) listener(status);
   }

@@ -144,10 +144,14 @@ Output:
 }
 ```
 
-`bench/baselines/` holds committed reference runs; `bench/results/` is
-gitignored. `pnpm bench --compare` diffs current against baseline and fails on
-regression beyond a threshold, so performance is a build property rather than a
-periodic investigation.
+**Not built yet — Milestone 8.** `pnpm bench` currently exits with a message
+saying so; it previously failed with a module-not-found error while this
+document described it as though it worked.
+
+When it lands: `bench/baselines/` holds committed reference runs,
+`bench/results/` is gitignored, and `pnpm bench --compare` diffs current against
+baseline and fails on regression beyond a threshold — making performance a build
+property rather than a periodic investigation.
 
 ## Rules for reporting
 
@@ -234,20 +238,52 @@ So, precisely:
 Method B remains the honest quantity and remains too coarse (8ms buckets) to
 grade a single-digit target. They bracket reality; they are still never averaged.
 
-### Revised targets
-
-The original targets measured the wrong thing. Replacing them with one target
-over what we control, and one acknowledging physics:
+### Targets, and the one we are missing
 
 ```
-Input task (apply + patch + selection restore)   P99 < 2 ms     ← we control this
-                                                                  currently ~1 ms ✓
-
-input→paint, Method A                             P50 < 1 frame + 2 ms
-                                                  P99 < 2 frames
-                                                  ← currently P50 passes, P99 does not
+Input task (the whole synchronous span)   P99 < 4 ms  (~25% of a 60Hz frame)
+input→paint, Method A                     P50 < 1 frame + 2 ms
+                                          P99 < 2 frames
 ```
 
-Stating the frame budget as *frames* rather than milliseconds also makes the
-target meaningful on 120Hz hardware, where a fixed 16ms figure would flatter a
-bad result.
+### Milestone 6 correction: the input-task target was marked ✓ on a number nobody had measured
+
+This section previously read *"Input task P99 < 2 ms ← we control this,
+currently ~1 ms ✓"*. Two things were wrong with that, both found by an
+independent audit:
+
+1. **Nothing in the repo recorded the input task duration.** The editor produced
+   `InputTiming.taskMs` and the app dropped it on the floor, keeping only
+   `applyMs` and `patchMs`. So the figure the target was stated over had never
+   been produced by a run — a direct violation of rule #1 below. It is now
+   recorded, exported, and shown in the metrics panel.
+2. **The ~1 ms figure was a P50 presented as a P99.**
+
+Measured, with `taskMs` now actually recorded — Chromium via Playwright,
+Windows 11, unthrottled, Vite dev server (unminified React development build),
+150 samples per scenario typed at the END of the document, sync set to offline
+so only editor work is included:
+
+| Scenario | task P50 | P95 | **P99** | max | `apply()` P99 | patch P99 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1K chars / 3 blocks | 0.4 | 2.1 | **2.5** | 3.0 | 0.3 | 0.4 |
+| 10K / 25 blocks | 1.2 | 2.5 | **2.9** | 3.3 | 0.2 | 0.5 |
+| 50K / 125 blocks | 3.3 | 4.0 | **4.5** | 5.0 | 0.2 | 1.0 |
+
+**The old 2 ms target is missed at every size.** It is restated above as 4 ms
+rather than quietly deleted, and 50K still exceeds it.
+
+Two things that framing gets wrong, though, and they matter:
+
+- **`apply` + `patch` are only ~1.2 ms of the 4.5 ms P99 at 50K.** The rest is
+  in selection restore, intent construction, and snapshot building — none of
+  which the cost model in HOT-PATH.md listed. The largest single cost of a
+  keystroke is `Selection.setBaseAndExtent`, which that document describes as
+  `O(1)`. It is `O(1)`, and it is still the most expensive step.
+- **Zero dropped frames and zero long tasks were observed in every scenario**,
+  including 100K. A 4.5 ms task is ~27% of a 60 Hz frame. So the honest reading
+  is that the original 2 ms was an arbitrary number rather than a budget derived
+  from anything, and the code is comfortably inside the frame it has to fit in.
+
+Stating the budget in *frames* rather than milliseconds also keeps it meaningful
+on 120 Hz hardware, where a fixed figure would flatter a bad result.
