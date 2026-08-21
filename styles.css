@@ -1,0 +1,288 @@
+/* Landing page for the Contribution Core prototype.
+   Hand-written, no framework and no build step: it is a static page, and
+   adding a bundler to render seven sections of text would be exactly the kind
+   of unexamined default this project exists to argue against. */
+
+:root {
+  --bg: #0b0d10;
+  --bg-raised: #12151a;
+  --line: #23272e;
+  --text: #dfe3e8;
+  --muted: #8b95a1;
+  --accent: #4f8cff;
+  --hot: #ffb86b;
+  --wrong: #f87171;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+
+html { scroll-behavior: smooth; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.wrap {
+  max-width: 940px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+h1, h2, h3 { line-height: 1.2; letter-spacing: -0.02em; }
+
+code {
+  font-family: var(--mono);
+  font-size: 0.88em;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+/* --- hero ---------------------------------------------------------------- */
+
+.hero {
+  padding: 96px 0 72px;
+  border-bottom: 1px solid var(--line);
+  background:
+    radial-gradient(900px 400px at 50% -100px, rgba(79, 140, 255, 0.14), transparent 70%),
+    var(--bg);
+}
+
+.eyebrow {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin: 0 0 18px;
+}
+
+.hero h1 {
+  font-size: clamp(40px, 7vw, 68px);
+  margin: 0 0 20px;
+  font-weight: 650;
+}
+
+.lede {
+  font-size: clamp(19px, 2.4vw, 24px);
+  margin: 0 0 14px;
+  max-width: 30em;
+}
+
+.lede em { color: var(--accent); font-style: normal; font-weight: 600; }
+
+.sub {
+  color: var(--muted);
+  font-size: 17px;
+  max-width: 34em;
+  margin: 0 0 32px;
+}
+
+.cta { display: flex; gap: 12px; flex-wrap: wrap; }
+
+.button {
+  display: inline-block;
+  padding: 11px 22px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  color: var(--text);
+  text-decoration: none;
+  font-weight: 550;
+  font-size: 15px;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.button:hover { background: rgba(255, 255, 255, 0.06); border-color: #3a4048; }
+
+.button--primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #06101f;
+}
+
+.button--primary:hover { background: #6b9dff; border-color: #6b9dff; }
+
+.fineprint { color: var(--muted); font-size: 13px; margin: 20px 0 0; }
+
+/* --- sections ------------------------------------------------------------ */
+
+section { padding: 72px 0; }
+
+.band {
+  padding: 0;
+  background: var(--bg-raised);
+  border-block: 1px solid var(--line);
+}
+
+.band > .wrap { padding-block: 72px; }
+
+h2 { font-size: clamp(26px, 3.4vw, 34px); margin: 0 0 14px; }
+
+.section-lede { color: var(--muted); max-width: 44em; margin: 0 0 36px; }
+
+/* --- journey ------------------------------------------------------------- */
+
+.journey {
+  list-style: none;
+  counter-reset: step;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 22px;
+  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+}
+
+.journey li {
+  counter-increment: step;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 20px 22px;
+  background: var(--bg-raised);
+}
+
+.journey li::before {
+  content: counter(step);
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--accent);
+}
+
+.journey h3 { font-size: 17px; margin: 6px 0 8px; }
+.journey p { margin: 0; color: var(--muted); font-size: 14.5px; }
+
+/* --- table --------------------------------------------------------------- */
+
+.table-scroll { overflow-x: auto; margin-bottom: 28px; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+th, td {
+  text-align: left;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+th { color: var(--muted); font-weight: 550; font-size: 12.5px; }
+
+td.hot { color: var(--hot); font-weight: 600; }
+
+.callout {
+  border-left: 3px solid var(--hot);
+  padding: 4px 0 4px 18px;
+  margin: 0 0 26px;
+  color: var(--text);
+  max-width: 46em;
+}
+
+/* --- cards --------------------------------------------------------------- */
+
+.cards {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+}
+
+.card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 22px;
+  background: var(--bg-raised);
+}
+
+.card--wrong { border-top: 2px solid var(--wrong); }
+
+.card h3 {
+  font-size: 16px;
+  margin: 0 0 10px;
+  color: var(--wrong);
+}
+
+.card p { margin: 0; color: var(--muted); font-size: 14.5px; }
+
+/* --- architecture -------------------------------------------------------- */
+
+.arch {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 22px;
+  overflow-x: auto;
+  margin: 0 0 26px;
+}
+
+/* --- stats --------------------------------------------------------------- */
+
+.stats {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  margin: 32px 0;
+}
+
+.stats div {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 18px;
+  text-align: center;
+  background: var(--bg);
+}
+
+.stats strong {
+  display: block;
+  font-size: 30px;
+  font-weight: 650;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.stats span { color: var(--muted); font-size: 13px; }
+
+/* --- limits -------------------------------------------------------------- */
+
+.limits { padding: 0; margin: 0; list-style: none; display: grid; gap: 16px; }
+
+.limits li {
+  border-left: 2px solid var(--line);
+  padding-left: 18px;
+  color: var(--muted);
+  max-width: 50em;
+}
+
+.limits strong { color: var(--text); }
+
+/* --- final + footer ------------------------------------------------------ */
+
+.final p { color: var(--muted); max-width: 40em; margin: 0 0 28px; }
+
+footer {
+  border-top: 1px solid var(--line);
+  padding: 40px 0 60px;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+footer p { margin: 0 0 12px; }
+
+.links { display: flex; gap: 18px; flex-wrap: wrap; }
+.links a { color: var(--muted); text-decoration: none; border-bottom: 1px solid var(--line); }
+.links a:hover { color: var(--text); }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  * { transition: none !important; }
+}
