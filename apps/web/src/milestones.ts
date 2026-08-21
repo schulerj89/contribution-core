@@ -31,4 +31,5 @@ export const MILESTONES: readonly Milestone[] = [
   { id: 11, title: 'Resumable media upload', status: 'done' },
   { id: 12, title: 'Failure Lab', status: 'planned' },
   { id: 13, title: 'Architecture docs + demo polish', status: 'done' },
+  { id: 14, title: 'Browser-owned text input', status: 'done' },
 ];

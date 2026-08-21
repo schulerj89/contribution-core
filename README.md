@@ -7,7 +7,7 @@ an editor.
 > **[Live demo →](https://schulerj89.github.io/contribution-core/)** — the whole
 > thing runs in the browser; the server is a mock that lives in the page.
 >
-> **12 of 13 milestones complete.** Remaining: large-document stress (9) and
+> **12 of 14 milestones complete.** Remaining: large-document stress (9) and
 > the Failure Lab consolidation (12).
 >
 > The whole journey works end to end — compose, format, find a community,

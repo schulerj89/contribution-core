@@ -109,6 +109,13 @@ platform starts.
 
 Full detail in **[docs/HOT-PATH.md](./HOT-PATH.md)**. The shape:
 
+Two shapes, since Milestone 14. **Plain text is performed by the browser** and
+reconciled afterwards; everything structural is still ours. The split exists
+because owning plain text means restoring the caret on every keystroke, and that
+desyncs iOS Safari's editing state (TRADEOFFS §2).
+
+Structural input — a block split, a mark, a paste:
+
 ```
 beforeinput (native listener, capture phase, non-passive)
   │  t0 = performance.now()
@@ -118,6 +125,19 @@ beforeinput (native listener, capture phase, non-passive)
   ├─ DomRenderer.patch(prevDoc, nextDoc)   touches only changed blocks
   ├─ selection restore                     explicit, from core's Selection
   └─ metrics.mark(t0)                      ring buffer write, no allocation
+```
+
+Plain text — insert or delete inside one block:
+
+```
+beforeinput
+  │  no preventDefault: the browser inserts, and draws it
+input
+  │  t0 = performance.now()
+  ├─ reconcileFromDom()                    prefix/suffix diff, one block
+  ├─ core.apply(doc, op)                   the derived operation
+  ├─ (no patch, no selection restore)      the browser already did both
+  └─ metrics.mark(t0)
   ▼
 PAINT   ← everything above is one synchronous task, and it ends here
   ▼
@@ -499,6 +519,7 @@ documents, burst input, CPU contention, and the network state matrix
 | 11 | Resumable media | 60% → fail → editable → reconnect → resume | ✅ |
 | 12 | Failure Lab | All failure scenarios toggleable and repeatable | |
 | 13 | Docs + demo polish | 90-second demo runs end to end — as a test (`pnpm e2e:demo`) | ✅ |
+| 14 | Browser-owned text input | Typing works on iOS; text ops derived from the DOM, structure still authored | ✅ |
 
 ### Why persistence moved from 8 to 5
 
@@ -542,10 +563,13 @@ actually sink this:
    selection quirks are where editors actually die. Scope is capped hard at
    paragraphs/headings/bold/italic/links/media, and the recommendation for
    production is stated plainly in TRADEOFFS.md rather than left implied.
-2. **`contenteditable` + `preventDefault` on every input.** Gives us control and
-   determinism; costs us IME and autocorrect, which route through composition
-   events we must special-case. Mitigation: composition is handled as an
-   explicit state, and it is a named risk, not a surprise.
+2. **`contenteditable`, with `preventDefault` on STRUCTURAL input only.** Block
+   splits, marks and paste are ours; plain text and in-block deletion belong to
+   the browser and are reconciled from the DOM afterwards. The original design
+   prevented everything, which was more deterministic and did not work on iOS —
+   restoring the caret inside a prevented `beforeinput` desyncs Safari. The
+   guarantee is now conditional: we author structural operations and *derive*
+   text ones. Stated in full in TRADEOFFS §2.
 3. **Measurement fidelity.** We cannot measure true photon latency from JS. §10
    is written to bound the claim rather than overstate it. The risk is that a
    reader treats the estimate as ground truth; the mitigation is that every

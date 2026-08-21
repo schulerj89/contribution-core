@@ -19,9 +19,13 @@ than the document.
 ┌─ beforeinput ─────────────────────────────── native listener, capture, {passive:false}
 │  t0 = performance.now()
 │
-│  1. preventDefault()
-│       We own the mutation. The browser's default contenteditable behavior
-│       would produce DOM we did not model and cannot invert.
+│  1. preventDefault()  — STRUCTURAL INPUT ONLY (Milestone 14)
+│       We own block splits, merges, marks and paste: the browser's default
+│       behaviour there produces DOM we did not model and cannot invert.
+│       Plain text and in-block deletion are NOT prevented — the browser
+│       performs them and we reconcile from the DOM on `input`, because
+│       restoring the caret inside a prevented beforeinput desyncs iOS
+│       Safari and made the editor unusable there. See TRADEOFFS §2.
 │
 │  2. InputAdapter.toOperation(event, selection) -> Operation | null
 │       Pure. Maps inputType ('insertText', 'deleteContentBackward',
@@ -138,8 +142,10 @@ shared mutable state.
 
 ## Composition (IME) — the known hard part
 
-`preventDefault()` on every input breaks IME, autocorrect, and some Android
-soft keyboards, because composition needs the browser to own the DOM mid-word.
+`preventDefault()` on every input breaks IME, autocorrect, and some soft
+keyboards, because composition needs the browser to own the DOM mid-word. That
+is no longer the design for plain text — the browser owns it outright — but it
+still applies to the structural input the editor does prevent.
 
 Handling: `compositionstart` puts the editor in a `composing` state where we
 **stop preventing default** and let the browser mutate the DOM. On

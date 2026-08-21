@@ -32,7 +32,7 @@ the recommendation.
 
 ---
 
-## 2. `contenteditable` + `preventDefault` on every input
+## 2. `contenteditable`, and who owns the mutation
 
 **Why.** Determinism. If the browser mutates the DOM, we have DOM we did not
 model, cannot invert, and cannot replay. Owning the mutation is what makes the
