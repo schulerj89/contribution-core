@@ -251,3 +251,30 @@ export function markRuns(
   }
   return runs;
 }
+
+/**
+ * Marks carried by EVERY character of a range.
+ *
+ * What a toolbar should show for a selection. Reading marks from the focus
+ * point alone is wrong in an ordinary case: select a bold word right-to-left
+ * and the focus sits at the left boundary, outside the bold run, so the Bold
+ * button stays dark while bold text is selected.
+ *
+ * "Every character" rather than "any character" matches how toggling works —
+ * bolding a partly-bold selection bolds all of it — so the button state and
+ * the button action agree.
+ */
+export function commonMarks(spans: readonly Span[], start: number, end: number): Mark[] {
+  if (end <= start) return marksAtOffset(spans, start);
+
+  const covered = sliceSpans(spans, start, end);
+  const first = covered[0];
+  if (!first) return [];
+
+  return first.marks.filter((mark) =>
+    covered.every((span) => {
+      const other = getMark(span.marks, mark.type);
+      return other !== undefined && markEquals(mark, other);
+    }),
+  );
+}

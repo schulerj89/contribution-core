@@ -51,19 +51,22 @@ code works; this verifies that the **architecture** still holds. Without it,
 
 The React-commit half of this arrives with §5.
 
-## 5. React render accounting — *not built (Milestone 7)*
+## 5. React render accounting
 
-```
-type 50 characters → assert React commits ≤ bound
-type plain text    → assert toolbar component did not re-render
-change selection into bold text → assert toolbar DID re-render exactly once
-```
+**Built** — `apps/web/e2e/composer.spec.ts`, `describe('render accounting')`.
 
-Both directions matter: the second case proves the subscription is actually
-wired, not just that everything is memoized into inertness.
+Components publish their render count as a DOM attribute, so the assertion
+reads the same number a human reads off the toolbar. Measured in a real browser:
 
-The composer currently renders a visible toolbar render counter, which is the
-baseline this milestone has to drive down.
+- typing 20 characters → **zero** toolbar re-renders
+- moving out of bold text → the toolbar re-renders, and the Bold button unlights
+- 40 keystrokes → the stats line (which legitimately shows a character count)
+  updates far fewer than 40 times, because the post-paint scheduler coalesces
+
+Both directions matter. "Zero re-renders" is trivially satisfiable by
+subscribing to nothing, so the second assertion is what proves the subscription
+is live. Verified by mutation: reverting the toolbar to the whole snapshot turns
+the first test red.
 
 ## 6. Browser — Playwright
 

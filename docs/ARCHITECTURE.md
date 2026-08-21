@@ -1,6 +1,6 @@
 # Contribution Core — Architecture Plan
 
-> Status: **Milestone 6 of 13.** Built: the pure core (§4), the browser editor
+> Status: **Milestone 7 of 13.** Built: the pure core (§4), the browser editor
 > and hot path (§2), the measurement (§10), draft persistence and the offline
 > sync queue (§5), and the boundary enforcement (§1). Not built: media (§7),
 > community (§6), publish — and the sync backend is a mock in the page, with no
@@ -132,9 +132,11 @@ scheduler flush (rAF → post-message, i.e. after paint)
 ```
 
 **React is not in the top half of that diagram.** Not because React is slow —
-because React's scheduling is a *policy* we do not control at 100 WPM, and the
-typing loop is the one place in the app where we need to control the policy
-ourselves. React owns the toolbar, the community panel, the HUD, the media
+measurement at Milestone 7 showed React reconciling a 92K-character document for
+a one-character change in ~1ms p99, the same order as our own patcher, so the
+speed argument does not hold (TRADEOFFS §3). It is because React's *scheduling*
+is a policy we do not control at 100 WPM, and because caret restoration must be
+sequenced against the mutation in the same task. React owns the toolbar, the community panel, the HUD, the media
 tray, the publish flow: everything where a 16ms response is fine and developer
 velocity matters more.
 
@@ -166,13 +168,16 @@ regex over full document text · any `O(document)` traversal.
 | Performance HUD, Failure Lab | React | Diagnostics |
 | Publish flow | React | One-shot |
 
-The bridge is a subscription, not a prop tree: `core.subscribe(selector, cb)`
+The bridge is a subscription, not a prop tree: `editor.subscribeTo(selector, cb)`
 with `useSyncExternalStore`, so React re-renders only components whose *derived
-slice* changed. Typing a character inside a paragraph changes the document
-version but does **not** change `selectionMarks`, so the toolbar does not
-re-render. Making that true — and proving it with a render counter in the HUD —
-is a first-class goal, because "does typing one character cause unnecessary
-React work?" is a question the prototype must be able to answer with a number.
+slice* changed. Typing a character changes the document but leaves
+`selectionMarks` identical, so the toolbar does not re-render.
+
+**Built and measured at Milestone 7.** Typing 20 characters causes **zero**
+toolbar re-renders, asserted in a real browser against a render counter the
+component publishes. The opposite direction is asserted too — moving out of
+bold text re-renders it — because "zero re-renders" is otherwise trivially
+satisfiable by subscribing to nothing.
 
 ---
 
@@ -482,8 +487,8 @@ documents, burst input, CPU contention, and the network state matrix
 | 4 | Input→paint instrumentation | Both measurement methods live, JSON export | ✅ |
 | 5 | IndexedDB drafts | Refresh recovers draft; writes provably off hot path | ✅ |
 | 6 | Offline queue + mock sync | Offline edit → reconnect → replay → ack | ✅ |
-| 7 | **React shell + subscriptions** | **Render accounting proves toolbar doesn't re-render on typing** | ← next |
-| 8 | Perf HUD + benchmark harness | `pnpm bench` produces comparable JSON | |
+| 7 | React shell + subscriptions | Render accounting proves toolbar doesn't re-render on typing | ✅ |
+| 8 | **Perf HUD + benchmark harness** | **`pnpm bench` produces comparable JSON** | ← next |
 | 9 | Large-document stress | 100K-char scenario runs; results recorded honestly, pass or fail | |
 | 10 | Community policies + recommendations | Debounced, abortable, adding `poll` format touches 2 files | |
 | 11 | Resumable media | 60% → fail → editable → reconnect → resume | |

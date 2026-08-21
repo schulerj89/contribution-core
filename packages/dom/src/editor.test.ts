@@ -12,7 +12,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 
 import { blockText, createDocument, createParagraph, documentText } from '@contribution/core';
 import type { Operation } from '@contribution/core';
-import { ContributionEditor } from './editor.js';
+import { ContributionEditor, marksEqual } from './editor.js';
 import type { EditorHooks } from './editor.js';
 import type { InputTiming } from './editor.js';
 import type { PostPaintScheduler } from './scheduler.js';
@@ -330,6 +330,100 @@ describe('instrumentation seam', () => {
 
     expect(reads).toHaveBeenCalledTimes(1);
     bare.dispose();
+  });
+});
+
+describe('P4 — selector subscriptions', () => {
+  // The mechanism that stops React re-rendering the chrome on every keystroke.
+  // Tested here, without React, because the logic is not React's.
+
+  it('does not notify when the selected slice is unchanged', () => {
+    const marks = vi.fn();
+    editor.subscribeTo((s) => s.selectionMarks, marks, marksEqual);
+
+    caretAt('p1', 5);
+    typeCharacter('a');
+    typeCharacter('b');
+    scheduler.flush();
+
+    // Typing plain text bumps `doc` and `selection` but leaves marks identical.
+    expect(marks, 'a marks selector fired on plain typing').not.toHaveBeenCalled();
+  });
+
+  it('DOES notify when the slice actually changes', () => {
+    // Both directions matter. A selector that never fires is indistinguishable
+    // from one that is broken, and "no re-renders" is trivially satisfiable by
+    // subscribing to nothing.
+    const marks = vi.fn();
+    editor.subscribeTo((s) => s.selectionMarks, marks, marksEqual);
+
+    const text = host.querySelector('[data-block-id="p1"]')!.firstChild as Text;
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    const range = document.createRange();
+    range.setStart(text, 0);
+    range.setEnd(text, 5);
+    selection.addRange(range);
+
+    host.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'b', ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+    scheduler.flush();
+
+    expect(marks).toHaveBeenCalledTimes(1);
+    expect(marks.mock.calls[0]![0]).toEqual([{ type: 'bold' }]);
+  });
+
+  it('uses structural equality for slices that are arrays', () => {
+    // `selectionMarks` is rebuilt on every snapshot, so Object.is always
+    // reports a change and the selector would buy nothing.
+    const withDefault = vi.fn();
+    const withStructural = vi.fn();
+    editor.subscribeTo((s) => s.selectionMarks, withDefault);
+    editor.subscribeTo((s) => s.selectionMarks, withStructural, marksEqual);
+
+    caretAt('p1', 5);
+    typeCharacter('x');
+    scheduler.flush();
+
+    expect(withDefault, 'Object.is should see a new array each time').toHaveBeenCalled();
+    expect(withStructural).not.toHaveBeenCalled();
+  });
+
+  it('notifies a document selector, since that genuinely changes', () => {
+    const docs = vi.fn();
+    editor.subscribeTo((s) => s.doc, docs);
+    caretAt('p1', 5);
+    typeCharacter('!');
+    scheduler.flush();
+    expect(docs).toHaveBeenCalledTimes(1);
+  });
+
+  it('selectorStore returns a referentially stable snapshot between changes', () => {
+    // useSyncExternalStore loops forever if getSnapshot returns a fresh value
+    // each call. The cache lives in the editor so every call site gets it.
+    const store = editor.selectorStore((s) => s.selectionMarks, marksEqual);
+    const first = store.getSnapshot();
+    expect(store.getSnapshot()).toBe(first);
+
+    caretAt('p1', 5);
+    typeCharacter('y');
+    scheduler.flush();
+    expect(store.getSnapshot(), 'marks changed on plain typing').toBe(first);
+  });
+
+  it('stops notifying once unsubscribed', () => {
+    const seen = vi.fn();
+    const stop = editor.subscribeTo((s) => s.doc, seen);
+    caretAt('p1', 5);
+    typeCharacter('1');
+    scheduler.flush();
+    expect(seen).toHaveBeenCalledTimes(1);
+
+    stop();
+    typeCharacter('2');
+    scheduler.flush();
+    expect(seen).toHaveBeenCalledTimes(1);
   });
 });
 

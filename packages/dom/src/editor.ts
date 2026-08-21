@@ -11,6 +11,7 @@
  */
 
 import type {
+  Block,
   ContributionDocument,
   Mark,
   Operation,
@@ -20,6 +21,7 @@ import {
   apply,
   commitPending,
   emptyHistory,
+  commonMarks,
   marksAtOffset,
   redo as redoHistory,
   recordOperation,
@@ -153,6 +155,62 @@ export class ContributionEditor {
     return () => this.listeners.delete(listener);
   };
 
+  /**
+   * Subscribe to a DERIVED SLICE, notified only when that slice changes.
+   *
+   * This is what stops React re-rendering the whole chrome on every keystroke.
+   * Typing a character bumps `doc` and `selection` but leaves `selectionMarks`
+   * identical, so a toolbar subscribed to marks hears nothing.
+   *
+   * Lives here rather than in the React layer for two reasons: it is testable
+   * without React, and the same shape adapts to Combine or StateFlow — the
+   * cross-platform story does not survive putting it in a hook.
+   *
+   * `equals` defaults to `Object.is`. Slices that are objects or arrays need a
+   * structural comparison, or every notification looks like a change and the
+   * selector buys nothing.
+   */
+  subscribeTo = <T>(
+    select: (snapshot: EditorSnapshot) => T,
+    listener: (value: T) => void,
+    equals: (a: T, b: T) => boolean = Object.is,
+  ): (() => void) => {
+    let previous = select(this.snapshot);
+    return this.subscribe(() => {
+      const next = select(this.snapshot);
+      if (equals(previous, next)) return;
+      previous = next;
+      listener(next);
+    });
+  };
+
+  /**
+   * A cached view of one slice, in the shape `useSyncExternalStore` requires.
+   *
+   * `getSnapshot` MUST return a referentially stable value between changes —
+   * recomputing a derived array on every call makes React loop forever. The
+   * cache lives here so that requirement is satisfied by construction rather
+   * than by every call site remembering to memoize.
+   */
+  selectorStore = <T>(
+    select: (snapshot: EditorSnapshot) => T,
+    equals: (a: T, b: T) => boolean = Object.is,
+  ): { subscribe: (onChange: () => void) => () => void; getSnapshot: () => T } => {
+    let cached = select(this.snapshot);
+    return {
+      subscribe: (onChange) =>
+        this.subscribeTo(
+          select,
+          (value) => {
+            cached = value;
+            onChange();
+          },
+          equals,
+        ),
+      getSnapshot: () => cached,
+    };
+  };
+
   getDocument(): ContributionDocument {
     return this.doc;
   }
@@ -190,6 +248,14 @@ export class ContributionEditor {
     // range silently formats the wrong text.
     const selection = this.readSelectionNow() ?? this.selection ?? this.defaultSelection();
     if (!selection) return false;
+
+    // Record the selection we are acting on. `this.selection` is otherwise only
+    // refreshed by `selectionchange`, so after a toolbar command the editor
+    // still believed it had no selection — and every slice derived from it
+    // (notably `selectionMarks`) stayed frozen at its default. A toolbar
+    // subscribed to marks would never light up.
+    this.selection = selection;
+
     const ops = toOperations(this.doc, selection, intent, this.ids);
     if (!ops) return false;
     this.runOperations(ops);
@@ -425,18 +491,46 @@ export class ContributionEditor {
     return {
       doc: this.doc,
       selection,
-      selectionMarks:
-        block && isTextBlock(block) && selection
-          ? marksAtOffset(block.spans, Math.min(selection.focus.offset, blockLength(block)))
-          : [],
+      // For a non-collapsed selection, the marks common to the WHOLE range.
+      // Reading the focus point alone left the Bold button dark while bold
+      // text was selected, whenever the selection ran right-to-left.
+      selectionMarks: this.marksForSelection(block, selection),
       canUndo: this.history.pending !== null || this.history.undoStack.length > 0,
       canRedo: this.history.redoStack.length > 0,
     };
   }
 
+  /** Marks the toolbar should reflect for the current selection. */
+  private marksForSelection(block: Block | undefined, selection: Selection | null): readonly Mark[] {
+    if (!block || !isTextBlock(block) || !selection) return [];
+    const length = blockLength(block);
+    const focus = Math.min(selection.focus.offset, length);
+
+    // A selection spanning blocks is not handled here: the toolbar reflects the
+    // focus block, which is where the caret is and where typing would land.
+    if (selection.anchor.blockId !== selection.focus.blockId) {
+      return marksAtOffset(block.spans, focus);
+    }
+
+    const anchor = Math.min(selection.anchor.offset, length);
+    return commonMarks(block.spans, Math.min(anchor, focus), Math.max(anchor, focus));
+  }
+
   private notify(): void {
     for (const listener of this.listeners) listener();
   }
+}
+
+/** Marks compare by type and href — a fresh array with the same marks is not a
+ *  change, and treating it as one defeats the whole point of a selector. */
+export function marksEqual(a: readonly Mark[], b: readonly Mark[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  return a.every((mark, index) => {
+    const other = b[index];
+    if (!other || mark.type !== other.type) return false;
+    return mark.type !== 'link' || (other.type === 'link' && mark.href === other.href);
+  });
 }
 
 function collapsedAt(blockId: Selection['anchor']['blockId'], offset: number): Selection {

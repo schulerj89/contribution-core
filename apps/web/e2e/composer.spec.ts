@@ -358,3 +358,75 @@ test.describe('offline sync', () => {
     expect(text).toContain('three');
   });
 });
+
+/**
+ * Render accounting — Milestone 7.
+ *
+ * The prototype has claimed since Milestone 1 that React should not own the
+ * typing loop. This is the first test that puts a NUMBER on the React side of
+ * that claim: does typing one character cause React work?
+ *
+ * Counts come from a DOM attribute the components publish, so the assertion
+ * reads the same figure a human reads off the toolbar.
+ */
+test.describe('render accounting', () => {
+  const renders = async (page: Page, name: string): Promise<number> =>
+    Number(await page.locator('html').getAttribute(`data-renders-${name}`));
+
+  test('typing plain text causes ZERO toolbar re-renders', async ({ page }) => {
+    await page.click('.composer > *:first-child');
+    await page.keyboard.press('End');
+    await page.keyboard.type('warmup');
+    await page.waitForTimeout(300);
+
+    const before = await renders(page, 'toolbar');
+    await page.keyboard.type('twenty characters ok');
+    await page.waitForTimeout(500);
+    const after = await renders(page, 'toolbar');
+
+    expect(after - before, 'the toolbar re-rendered while typing plain text').toBe(0);
+  });
+
+  test('moving into bold text DOES re-render the toolbar', async ({ page }) => {
+    // The other direction, and the one that matters: "zero re-renders" is
+    // trivially satisfiable by subscribing to nothing. This proves the
+    // subscription is live.
+    await page.click('.composer > *:first-child');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' bolded');
+    for (let i = 0; i < 6; i += 1) await page.keyboard.press('Shift+ArrowLeft');
+    await page.keyboard.press('Control+b');
+    await page.waitForTimeout(400);
+
+    // Bold is applied and the selection still covers it, so the button must be
+    // lit. Reading marks from the focus point alone left it dark here, because
+    // Shift+ArrowLeft puts the focus at the LEFT edge, outside the bold run.
+    await expect(page.locator('.toolbar button[aria-pressed="true"]').first()).toBeVisible();
+
+    const before = await renders(page, 'toolbar');
+    // Collapse out of the bolded run: selectionMarks genuinely changes.
+    await page.keyboard.press('ArrowLeft');
+    await page.waitForTimeout(400);
+    const after = await renders(page, 'toolbar');
+
+    expect(after - before, 'the toolbar did not notice leaving bold text').toBeGreaterThan(0);
+    await expect(page.locator('.toolbar button[aria-pressed="true"]')).toHaveCount(0);
+  });
+
+  test('React commits stay bounded, not one per keystroke', async ({ page }) => {
+    // The stats line legitimately updates (it shows a character count), but the
+    // post-paint scheduler coalesces, so it must not be 1:1 with keystrokes.
+    await page.click('.composer > *:first-child');
+    await page.keyboard.press('End');
+    await page.waitForTimeout(300);
+
+    const before = await renders(page, 'stats');
+    const keystrokes = 40;
+    await page.keyboard.type('x'.repeat(keystrokes), { delay: 0 });
+    await page.waitForTimeout(600);
+    const after = await renders(page, 'stats');
+
+    expect(after - before).toBeLessThan(keystrokes);
+    expect(after - before, 'the stats line stopped updating entirely').toBeGreaterThan(0);
+  });
+});

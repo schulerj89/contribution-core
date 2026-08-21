@@ -53,30 +53,64 @@ gestures, and mobile text interaction. Worse tradeoff.
 
 ## 3. Bypassing React for the editable surface
 
-**Why.** Control over scheduling on the one path where 16ms is not good enough,
-and reconciliation cost proportional to edited blocks rather than rendered ones.
+**Status after Milestone 7: the performance justification did not survive
+measurement.** Recorded here rather than quietly dropped, because this document
+promised to revisit it with data and the data went against the original claim.
 
-**Cost.** Two rendering systems in one application. A boundary where bugs live.
-New contributors must learn which side they are on. Some React ecosystem tooling
-(devtools inspection of editor content) does not apply.
+**What was claimed.** That React reconciliation is the wrong tool for the
+editable subtree — cost proportional to rendered blocks rather than edited ones
+— and that this justified owning the DOM ourselves.
 
-**Mitigation.** The boundary is exactly one component, one ref, no shared mutable
-state, and the direction of data flow is one-way (core → React via subscription).
+**What was measured.** React committing a one-character change to a whole
+document, synchronously via `flushSync` so the number is React's work and not a
+frame wait. Chromium, unthrottled, Vite dev build (unminified React
+development build, so if anything pessimistic):
 
-**Explicitly not claimed:** that React is unsuitable for this app. React owns
-most of the UI, and that is the right default. This is a targeted exception with
-a measurable justification, and if the HUD shows React keeping the P99 under
-budget, the exception should be removed.
+| Document | React commit p50 | p99 | Our DOM patch p99 |
+| --- | --- | --- | --- |
+| 3 blocks / 1.1K chars | 0.0 ms | 0.2 ms | 0.2–0.4 ms |
+| 25 blocks / 9K | 0.1 ms | 0.6 ms | 0.5 ms |
+| 125 blocks / 46K | 0.3 ms | 0.5 ms | 1.0 ms |
+| 250 blocks / 92K | 0.6 ms | 1.0 ms | — |
 
-**Revisit:** at Milestone 7, when render accounting produces the decisive
-number, and again at 8 when the HUD shows it live. If React commits are not in
-the tail, delete this complexity.
+React is the **same order of magnitude as our hand-written patcher**, and at
+125 blocks it is faster in this comparison. Both are comfortably inside a frame.
+The premise that reconciliation would be too slow is not supported.
 
-**Note after Milestone 4:** the measurement so far makes this exception *less*
-obviously justified, not more. The whole synchronous input task is under 1ms;
-the budget is dominated by waiting for vsync, which React could not have made
-worse. Reordering pushed the deciding test from 5 to 7 — so this stays an open
-question for longer than planned, and that delay is a cost of the reorder.
+**Caveats on that number, stated so it is not overread.** The React tree in the
+experiment is flat `<p>{text}</p>` — no marks, so no nested `<strong>`/`<em>`/
+`<a>`. A faithful React editor would do more work, but so does our patcher, and
+it is our patcher's real number in the right-hand column. `flushSync` also
+bypasses React's scheduler, which is the point of the next paragraph.
+
+**What still justifies the exception, honestly:**
+
+1. **Scheduling control, not speed.** React's concurrent scheduler may yield
+   between a state update and the commit. That is correct for most UI and it is
+   a *policy we do not control* on the one path where we need to. This argument
+   survives; it was just never the argument the numbers were about.
+2. **Selection ownership.** Caret restoration must happen in the same task as
+   the mutation, and `Selection.setBaseAndExtent` is measurably the single
+   largest cost of a keystroke (docs/HOT-PATH.md). Sequencing that against a
+   React commit means reaching around React with layout effects and refs —
+   paying its costs while bypassing its model.
+3. **IME.** Composition needs the browser to own the DOM mid-word, and handing
+   ownership back and forth is easier when we hold it to begin with. Untested,
+   so this is reasoning rather than evidence.
+
+**What this means in practice.** The exception is narrower than the docs
+originally claimed and it should be described that way. It is not "React is too
+slow for this"; it is "we want deterministic control of one 4ms task and of the
+caret". If this moved toward production on top of ProseMirror or Lexical
+(see §1), those libraries own the DOM for exactly reason 2, and the React
+question would not arise separately.
+
+**Cost, unchanged.** Two rendering systems in one application, and a boundary
+where bugs live — three of them found by audit so far.
+
+**Not revisiting again on performance grounds.** The measurement exists; the
+answer is "React would have been fine". Any future removal is a simplification
+decision, not a performance one.
 
 ---
 

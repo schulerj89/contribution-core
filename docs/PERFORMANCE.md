@@ -209,6 +209,35 @@ our handler, Playwright's synthetic key pacing, the 500ms metrics-panel
 re-render, GC. **Open — Milestone 8 investigates with the proper harness.**
 No claim is made about it until then.
 
+### Milestone 7: what React would have cost
+
+The prototype's headline architectural claim is that React should not own the
+typing loop. Milestone 7 measured the counterfactual rather than continuing to
+assert it: React committing a one-character change to a whole document, forced
+synchronously with `flushSync` so the figure is React's work and not a frame
+wait.
+
+| Document | React commit p50 | p99 |
+| --- | --- | --- |
+| 3 blocks / 1.1K chars | 0.0 ms | 0.2 ms |
+| 25 blocks / 9K | 0.1 ms | 0.6 ms |
+| 125 blocks / 46K | 0.3 ms | 0.5 ms |
+| 250 blocks / 92K | 0.6 ms | 1.0 ms |
+
+Our own DOM patch at the same sizes is 0.2–1.0 ms p99. **React is the same order
+of magnitude, and at 125 blocks it is faster in this comparison.** The
+performance premise for bypassing it is not supported; what remains is a
+scheduling and caret-ownership argument, restated in TRADEOFFS §3.
+
+Two things not to overread: the React tree here is flat `<p>{text}</p>` with no
+marks, and `flushSync` deliberately bypasses React's scheduler — which is the
+part of the argument that does survive.
+
+The subscription work itself is measured separately, in the browser: typing 20
+characters causes **zero** toolbar re-renders, and moving out of bold text
+causes exactly one. Both are Playwright assertions against a render counter the
+component publishes, and both fail if the selector is removed.
+
 ### Correction: Method A is biased LOW, not high
 
 This document previously asserted that Method A is "biased **high**" because it

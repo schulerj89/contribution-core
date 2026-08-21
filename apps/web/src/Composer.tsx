@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ContributionEditor,
   createPostPaintScheduler,
-  type EditorSnapshot,
+  marksEqual,
   type InputIntent,
 } from '@contribution/dom';
 import { MetricsCollector } from '@contribution/perf';
@@ -18,8 +18,9 @@ import {
   createParagraph,
   documentText,
 } from '@contribution/core';
-import type { BlockId, ContributionDocument } from '@contribution/core';
+import type { BlockId, ContributionDocument, Mark } from '@contribution/core';
 import { MetricsPanel } from './Metrics.js';
+import { useEditorSlice, useRenderCount } from './useEditor.js';
 import { SyncPanel } from './SyncPanel.js';
 
 /**
@@ -366,23 +367,18 @@ export function Composer() {
   );
 }
 
-function useEditorSnapshot(editor: ContributionEditor | null): EditorSnapshot | null {
-  const subscribe = useCallback(
-    (listener: () => void) => (editor ? editor.subscribe(listener) : () => {}),
-    [editor],
-  );
-  const getSnapshot = useCallback(() => editor?.getSnapshot() ?? null, [editor]);
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-}
+const NO_MARKS: readonly Mark[] = [];
 
 function Toolbar({ editor }: { editor: ContributionEditor | null }) {
-  const snapshot = useEditorSnapshot(editor);
-  const renders = useRef(0);
-  renders.current += 1;
+  // THREE slices, not the whole snapshot. Typing plain text changes none of
+  // them, so this component does not re-render on a keystroke.
+  const marks = useEditorSlice(editor, (s) => s.selectionMarks, NO_MARKS, marksEqual);
+  const canUndo = useEditorSlice(editor, (s) => s.canUndo, false);
+  const canRedo = useEditorSlice(editor, (s) => s.canRedo, false);
+  const renders = { current: useRenderCount('toolbar') };
 
   const run = (intent: InputIntent) => () => editor?.perform(intent);
-  const hasMark = (type: 'bold' | 'italic') =>
-    snapshot?.selectionMarks.some((mark) => mark.type === type) ?? false;
+  const hasMark = (type: 'bold' | 'italic') => marks.some((mark) => mark.type === type);
 
   return (
     <div className="toolbar">
@@ -405,13 +401,17 @@ function Toolbar({ editor }: { editor: ContributionEditor | null }) {
         <em>I</em>
       </button>
       <span className="toolbar__spacer" />
-      <button type="button" disabled={!snapshot?.canUndo} onClick={() => editor?.undo()}>
+      <button type="button" disabled={!canUndo} onClick={() => editor?.undo()}>
         Undo
       </button>
-      <button type="button" disabled={!snapshot?.canRedo} onClick={() => editor?.redo()}>
+      <button type="button" disabled={!canRedo} onClick={() => editor?.redo()}>
         Redo
       </button>
-      <span className="toolbar__renders" title="Toolbar React renders — Milestone 7 drives this down">
+      <span
+        className="toolbar__renders"
+        data-toolbar-renders={renders.current}
+        title="Toolbar React renders. Typing plain text must not move this."
+      >
         renders: {renders.current}
       </span>
     </div>
@@ -427,7 +427,11 @@ function Stats({
   store: IndexedDbDraftStore | null;
   recovery: RecoveryState | null;
 }) {
-  const snapshot = useEditorSnapshot(editor);
+  // The stats line legitimately DOES change on every keystroke — it shows the
+  // character count. It is separated from the toolbar precisely so that its
+  // re-render does not drag the toolbar along with it.
+  const doc = useEditorSlice(editor, (s) => s.doc, null);
+  useRenderCount('stats');
   // Durability changes when IndexedDB commits, which React has no way to
   // observe. Polling is the honest mechanism, and it is off the hot path.
   const [unsaved, setUnsaved] = useState(0);
@@ -437,16 +441,16 @@ function Stats({
     return () => window.clearInterval(handle);
   }, [store]);
 
-  if (!snapshot) return null;
+  if (!doc) return null;
 
-  const chars = snapshot.doc.blocks.reduce(
+  const chars = doc.blocks.reduce(
     (total, block) => total + ('spans' in block ? block.spans.reduce((n, s) => n + s.text.length, 0) : 0),
     0,
   );
 
   return (
     <p className="panel__note composer__stats">
-      {snapshot.doc.blocks.length} blocks · {chars} chars · v{snapshot.doc.version}
+      {doc.blocks.length} blocks · {chars} chars · v{doc.version}
       {' · '}
       {recovery?.error ? (
         <span className="composer__recovery composer__recovery--error">
