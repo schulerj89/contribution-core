@@ -1,0 +1,54 @@
+{
+  "name": "state-machine",
+  "description": "The sync state machine, as (state, event) -> state. Part of the cross-platform contract: a client that retries differently, or shows a different status for the same condition, is a different product. Includes the illegal pairs, because the transition function must be TOTAL — a malformed or out-of-order event must not be able to wedge sync, since wedged sync silently stops backing the user's work up.",
+  "given": {
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 0,
+      "blocks": []
+    }
+  },
+  "when": { "operations": [] },
+  "then": {
+    "syncTransitions": [
+      { "from": "idle", "event": { "type": "operationQueued" }, "to": "queued" },
+      { "from": "queued", "event": { "type": "flush" }, "to": "sending" },
+      { "from": "sending", "event": { "type": "ack" }, "to": "idle" },
+
+      { "from": "offline", "event": { "type": "connectivity", "online": true }, "to": "idle" },
+      { "from": "idle", "event": { "type": "connectivity", "online": false }, "to": "offline" },
+      { "from": "queued", "event": { "type": "connectivity", "online": false }, "to": "offline" },
+      { "from": "sending", "event": { "type": "connectivity", "online": false }, "to": "offline" },
+      { "from": "retrying", "event": { "type": "connectivity", "online": false }, "to": "offline" },
+      { "from": "conflict", "event": { "type": "connectivity", "online": false }, "to": "offline" },
+
+      { "from": "offline", "event": { "type": "operationQueued" }, "to": "offline" },
+
+      { "from": "sending", "event": { "type": "transportError", "retryable": true }, "to": "retrying" },
+      { "from": "retrying", "event": { "type": "flush" }, "to": "sending" },
+      { "from": "retrying", "event": { "type": "ack" }, "to": "idle" },
+
+      { "from": "sending", "event": { "type": "transportError", "retryable": false }, "to": "conflict" },
+      { "from": "sending", "event": { "type": "versionConflict" }, "to": "conflict" },
+      { "from": "conflict", "event": { "type": "flush" }, "to": "conflict" },
+      { "from": "conflict", "event": { "type": "operationQueued" }, "to": "conflict" },
+      { "from": "conflict", "event": { "type": "conflictResolved" }, "to": "idle" },
+
+      { "from": "idle", "event": { "type": "flush" }, "to": "idle" },
+      { "from": "idle", "event": { "type": "ack" }, "to": "idle" },
+      { "from": "queued", "event": { "type": "ack" }, "to": "queued" },
+      { "from": "sending", "event": { "type": "operationQueued" }, "to": "sending" },
+      { "from": "offline", "event": { "type": "flush" }, "to": "offline" },
+      { "from": "idle", "event": { "type": "conflictResolved" }, "to": "idle" },
+      { "from": "sending", "event": { "type": "connectivity", "online": true }, "to": "sending" }
+    ],
+    "retryCeilings": [
+      { "attempt": 0, "ceilingMs": 500 },
+      { "attempt": 1, "ceilingMs": 1000 },
+      { "attempt": 2, "ceilingMs": 2000 },
+      { "attempt": 6, "ceilingMs": 30000 },
+      { "attempt": 2000, "ceilingMs": 30000 }
+    ]
+  }
+}

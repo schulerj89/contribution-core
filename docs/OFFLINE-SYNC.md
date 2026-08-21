@@ -19,10 +19,17 @@ edit
   → prune acked ops from log
 ```
 
-> **Milestone 5 status.** The persistence half of this document is built and
-> tested: snapshot + tail log, batched writes, replay on load, gap detection.
-> The sync half — the queue, the transport, the state machine — is Milestone 6.
-> `acked` already exists in the schema because the two are one story.
+> **Milestone 6 status.** Both halves are built: snapshot + tail log, batched
+> writes, replay on load, gap detection; and the queue, the state machine, the
+> retry policy, and a controllable mock transport.
+>
+> **The one piece deliberately missing is initial-document negotiation.**
+> Operations address blocks by id, so a server that has never seen the draft
+> rejects the first `InsertText` as unknown. The mock is seeded with the
+> client's starting document to work around this. A real implementation would
+> push a snapshot on first sync, or create the draft server-side and hand it
+> down. That handshake is named rather than faked — see
+> `MockSyncServer.setBaseline`.
 
 ## Storage layout (IndexedDB)
 

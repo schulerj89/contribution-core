@@ -88,10 +88,11 @@ here is a claim only a genuine input pipeline can check.
 - **Recovery** — ✅ built. Type, reload, assert the draft comes back; assert
   recovery is repeatable across several reloads; assert text is not duplicated
   by a snapshot replaying operations it already contains.
-- **Offline** (M6) — `context.setOffline(true)`, keep editing, assert edits
-  persist and queue; reconnect; assert replay and ack; assert no duplication.
-- **Lost-ack idempotency** (M6) — deliver op, drop ack, force replay, assert no
-  duplicated text.
+- **Offline** — ✅ built. Drive the network dial to offline, keep editing,
+  assert the backlog is visible and typing stays responsive; reconnect; assert
+  replay and ack.
+- **Lost-ack idempotency** — ✅ built, at the unit level against a server that
+  genuinely deduplicates, and end-to-end through an intermittent profile.
 - **Media interruption** (M11) — fail at 60%, assert the editor is still
   interactive (type during the failure and verify the character lands),
   reconnect, assert resume near 60% rather than from 0.
@@ -136,6 +137,8 @@ This is not a formality here. It has caught real problems three times:
 | **Purity property** | **Found that a live mutation bug passed, because the generator never reached that branch** |
 | Persistence `P2` | Found the snapshot being written with a stale sequence, so recovery double-applied operations |
 | Persistence e2e | Confirmed both unit and browser tests kill that same mutant |
+| Sync deduplication | Confirmed removing the server's `opId` check turns P3 red |
+| Sync in-flight tracking | **Found it was redundant — deleting it changed no test. Removed rather than kept for looking careful.** |
 
 The last two are the point. Both were at 100% line coverage for the code in
 question. **Coverage measures execution, not assertion** — a test can run a line

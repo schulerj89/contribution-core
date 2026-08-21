@@ -4,7 +4,7 @@ An architecture prototype for a contribution composer — the journey from
 *"I have something to share"* to *published*, including the parts that are not
 an editor.
 
-> **Milestone 5 of 13 complete; 6 (offline sync) next.** There is a working editor: type, format, split blocks,
+> **Milestone 6 of 13 complete; 7 (React subscriptions) next.** There is a working editor: type, format, split blocks,
 > undo, redo. Underneath it are the pure TypeScript core (document model, nine
 > operations with inverses, coalescing undo, serialization) and a DOM layer that
 > patches only the blocks that changed. Covered by 261 unit and property tests,
@@ -27,15 +27,24 @@ in a real browser:
 | type, paste, format, split blocks, undo/redo | ✅ works |
 | select-all → delete → keep typing | ✅ works |
 | **survives a refresh** | ✅ **works** |
-| leaves the device (sync/backup) | ❌ Milestone 6 |
+| offline edit → reconnect → replay | ✅ works (against a mock server in-page) |
+| syncs to a real backend | ❌ no server exists; transport is mocked |
 | attach media | ❌ Milestone 11 |
 | pick a community / see its rules | ❌ Milestone 10 |
 | publish | ❌ Milestone 13 |
 
-Drafts are stored locally in IndexedDB and recovered on load. **Nothing leaves
-the device**: clear your browser storage and the draft is gone. Writes are
-batched, so an abrupt close can lose up to the last 500ms or 64 operations —
-a bound that is stated, tested, and shown in the UI as an unsaved count.
+Drafts are stored locally in IndexedDB and recovered on load, and edits made
+offline queue up and replay on reconnect — including the case where the
+acknowledgement is lost and the operation is resent, which must not duplicate
+your text.
+
+**There is no real backend.** The server is a mock that lives in the page. It
+genuinely applies operations and genuinely deduplicates by `opId` — otherwise
+the idempotency test would prove nothing — but nothing leaves the device.
+
+Writes are batched, so an abrupt close can lose up to the last 500ms or 64
+operations: a bound that is stated, tested, and shown in the UI as an unsaved
+count.
 
 Two further gaps worth knowing about, both real and both currently untested:
 **IME composition** (anyone typing Chinese, Japanese, or Korean) and

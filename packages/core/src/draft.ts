@@ -52,6 +52,17 @@ export type SyncEvent =
   | { readonly type: 'versionConflict'; readonly serverVersion: number }
   | { readonly type: 'conflictResolved' };
 
+/** Every state and event kind, so the transition function can be tested
+ *  exhaustively rather than on the pairs someone thought of. */
+export const SYNC_STATES = [
+  'offline',
+  'idle',
+  'queued',
+  'sending',
+  'retrying',
+  'conflict',
+] as const;
+
 export interface SyncStatus {
   readonly state: SyncState;
   readonly queueDepth: number;

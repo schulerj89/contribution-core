@@ -20,6 +20,8 @@ import { deserialize, serialize } from './serialize.js';
 import { emptyHistory, recordOperation, undo, undoEntryCount } from './history.js';
 import { OperationError } from './errors.js';
 import type { ContributionDocument } from './document.js';
+import { retryCeiling, syncTransition } from './sync-machine.js';
+import type { SyncEvent, SyncState } from './draft.js';
 import type { Operation } from './operations.js';
 import type { HistoryState } from './history.js';
 
@@ -37,6 +39,14 @@ interface Fixture {
     readonly throws?: string;
     /** Document after undoing every entry — pins inverse replay order. */
     readonly afterUndoAll?: unknown;
+    /** (state, event) -> state pairs, including illegal ones. */
+    readonly syncTransitions?: readonly {
+      from: SyncState;
+      event: Record<string, unknown>;
+      to: SyncState;
+    }[];
+    /** Backoff ceiling per attempt, without jitter. */
+    readonly retryCeilings?: readonly { attempt: number; ceilingMs: number }[];
   };
   /** Recorded, intentional divergence. Unknown platforms are ignored. */
   readonly platformOverrides?: Record<string, { then?: Fixture['then']; reason: string }>;
@@ -44,7 +54,15 @@ interface Fixture {
 
 /** Assertions this runner understands. A fixture using anything else is a bug,
  *  not a silently-skipped case — see the unknown-key check below. */
-const KNOWN_THEN_KEYS = ['document', 'inverse', 'undoEntryCount', 'throws', 'afterUndoAll'];
+const KNOWN_THEN_KEYS = [
+  'document',
+  'inverse',
+  'undoEntryCount',
+  'throws',
+  'afterUndoAll',
+  'syncTransitions',
+  'retryCeilings',
+];
 
 function loadFixtures(dir: string): { path: string; fixture: Fixture }[] {
   const out: { path: string; fixture: Fixture }[] = [];
@@ -113,6 +131,21 @@ describe('conformance fixtures', () => {
 
     if (fixture.then.undoEntryCount !== undefined) {
       expect(undoEntryCount(result.history)).toBe(fixture.then.undoEntryCount);
+    }
+
+    if (fixture.then.syncTransitions) {
+      for (const { from, event, to } of fixture.then.syncTransitions) {
+        expect(
+          syncTransition(from, event as unknown as SyncEvent),
+          `${from} + ${String(event['type'])} should be ${to}`,
+        ).toBe(to);
+      }
+    }
+
+    if (fixture.then.retryCeilings) {
+      for (const { attempt, ceilingMs } of fixture.then.retryCeilings) {
+        expect(retryCeiling(attempt), `ceiling at attempt ${attempt}`).toBe(ceilingMs);
+      }
     }
 
     if (fixture.then.afterUndoAll !== undefined) {

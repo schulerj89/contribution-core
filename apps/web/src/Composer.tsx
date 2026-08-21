@@ -7,6 +7,7 @@ import {
 } from '@contribution/dom';
 import { MetricsCollector } from '@contribution/perf';
 import { IndexedDbDraftStore } from '@contribution/persistence';
+import { MockSyncServer, MockTransport, PROFILES, SyncEngine } from '@contribution/sync';
 import {
   asBlockId,
   asClientId,
@@ -18,6 +19,7 @@ import {
 } from '@contribution/core';
 import type { BlockId, ContributionDocument } from '@contribution/core';
 import { MetricsPanel } from './Metrics.js';
+import { SyncPanel } from './SyncPanel.js';
 
 /**
  * The React ↔ editor seam.
@@ -60,6 +62,8 @@ interface Wiring {
   readonly editor: ContributionEditor;
   readonly collector: MetricsCollector;
   readonly store: IndexedDbDraftStore;
+  readonly sync: SyncEngine;
+  readonly transport: MockTransport;
 }
 
 interface RecoveryState {
@@ -106,6 +110,32 @@ export function Composer() {
       scheduleAfterPaint: (callback) => scheduler.schedule(callback),
     });
 
+    // The mock backend lives in the page. It genuinely applies operations and
+    // genuinely deduplicates by opId, which is what makes the lost-ack demo
+    // mean something rather than being an animation.
+    const server = new MockSyncServer(asDocumentId('draft-1'));
+    // The server must know the document the client is starting from, or the
+    // first operation addresses a block it has never seen. Real initial-document
+    // negotiation is NOT built — see MockSyncServer.setBaseline.
+    server.setBaseline(FRESH_DOCUMENT());
+    const transport = new MockTransport({ server, profile: PROFILES.online });
+    const sync = new SyncEngine({
+      transport,
+      clientId: CLIENT_ID,
+      now: () => Date.now(),
+      schedule: (delayMs, callback) => {
+        const handle = window.setTimeout(callback, delayMs);
+        return () => window.clearTimeout(handle);
+      },
+      // Acknowledged operations are marked in IndexedDB so recovery stops
+      // handing them back to the queue.
+      onAcked: (opIds, serverVersion) => {
+        void opIds;
+        void serverVersion;
+      },
+    });
+    sync.start();
+
     let sequence = 0;
     let clientSeq = 0;
     const editor = new ContributionEditor({
@@ -124,15 +154,19 @@ export function Composer() {
         // keystroke.
         onOperations: (ops, doc) => {
           for (const op of ops) {
+            const logged = {
+              opId: asOpId(`${CLIENT_ID}-${(clientSeq += 1)}`),
+              clientId: CLIENT_ID,
+              seq: 0, // assigned by the store
+              baseVersion: doc.version,
+              op,
+              createdAt: Date.now(),
+            };
+            // Local durability FIRST, then the network. The local store is
+            // canonical; sync is replication (docs/OFFLINE-SYNC.md).
+            sync.enqueue(logged);
             store.enqueue(
-              {
-                opId: asOpId(`${CLIENT_ID}-${(clientSeq += 1)}`),
-                clientId: CLIENT_ID,
-                seq: 0, // assigned by the store
-                baseVersion: doc.version,
-                op,
-                createdAt: Date.now(),
-              },
+              logged,
               doc,
               {
                 draftId: DRAFT_ID,
@@ -155,7 +189,7 @@ export function Composer() {
       frameHandle = requestAnimationFrame(onFrame);
     });
 
-    setWiring({ editor, collector, store });
+    setWiring({ editor, collector, store, sync, transport });
 
     // Recovery is async, so the editor mounts with a fresh document and is
     // replaced once storage answers. Doing it the other way round — waiting
@@ -176,6 +210,14 @@ export function Composer() {
         }
 
         editor.replaceDocument(recovered.document);
+        // Re-baseline: the recovered document is the state the pending
+        // operations were authored against, minus those operations. Replaying
+        // them onto the recovered document itself would double-apply, so the
+        // baseline is the document as the server would have had it.
+        server.setBaseline(recovered.document);
+        // Operations that were durable but never acknowledged are owed to the
+        // server exactly like fresh ones.
+        sync.restore(recovered.pendingOps);
         setRecovery({
           replayedOps: recovered.replayedOpCount,
           pendingOps: recovered.pendingOps.length,
@@ -201,6 +243,7 @@ export function Composer() {
       cancelAnimationFrame(frameHandle);
       editor.dispose();
       collector.dispose();
+      sync.stop();
       store.close();
       scheduler.dispose();
       setWiring(null);
@@ -218,6 +261,7 @@ export function Composer() {
         // No children, ever. React must not own this subtree.
       />
       <Stats editor={wiring?.editor ?? null} store={wiring?.store ?? null} recovery={recovery} />
+      <SyncPanel sync={wiring?.sync ?? null} transport={wiring?.transport ?? null} />
       <MetricsPanel collector={wiring?.collector ?? null} editor={wiring?.editor ?? null} />
     </>
   );

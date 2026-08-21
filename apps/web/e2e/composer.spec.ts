@@ -202,3 +202,76 @@ test.describe('draft persistence', () => {
     await expect(page.locator('.composer')).toContainText('Start composing.');
   });
 });
+
+/**
+ * Offline queue and sync, driven through the UI.
+ *
+ * The network dial in the panel uses the same seeded profiles the unit tests
+ * use, so a scenario demonstrated by hand here is the one CI runs.
+ */
+test.describe('offline sync', () => {
+  const badge = (page: Page) => page.locator('.sync__badge');
+
+  test('reaches synced on a good network', async ({ page }) => {
+    await page.click('.composer > *:first-child');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' hello');
+    await expect(badge(page)).toHaveText('synced', { timeout: 10_000 });
+  });
+
+  test('offline edit → reconnect → replay → ack', async ({ page }) => {
+    // The milestone's exit criterion, end to end.
+    await page.click('button:has-text("offline")');
+    await expect(badge(page)).toHaveText('offline');
+
+    await page.click('.composer > *:first-child');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' written while offline');
+
+    // Editing keeps working and the backlog is visible rather than silent.
+    await expect(page.locator('.sync__facts')).toContainText('queued');
+    await expect(page.locator('[data-block-id="b0"]')).toContainText('written while offline');
+
+    await page.click('button:has-text("online")');
+    await expect(badge(page)).toHaveText('synced', { timeout: 10_000 });
+    await expect(page.locator('.sync__facts')).toContainText('nothing queued');
+  });
+
+  test('typing stays responsive while the network is down', async ({ page }) => {
+    // The claim the whole architecture rests on: a failing network is not
+    // allowed to touch the typing loop.
+    await page.click('button:has-text("offline")');
+    await page.click('.composer > *:first-child');
+    await page.keyboard.press('End');
+
+    for (const word of [' one', ' two', ' three']) await page.keyboard.type(word);
+    await expect(page.locator('[data-block-id="b0"]')).toContainText('one two three');
+  });
+
+  test('survives an intermittent network without losing or duplicating text', async ({ page }) => {
+    await page.click('button:has-text("intermittent")');
+    await page.click('.composer > *:first-child');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' UNIQUE');
+
+    await page.click('button:has-text("online")');
+    await expect(badge(page)).toHaveText('synced', { timeout: 15_000 });
+
+    const text = await page.locator('[data-block-id="b0"]').innerText();
+    expect(text.match(/UNIQUE/g) ?? [], 'text was duplicated by a resend').toHaveLength(1);
+  });
+
+  test('a draft written offline still survives a refresh', async ({ page }) => {
+    // Persistence and sync are independent: local durability must not depend
+    // on the network being up.
+    await page.click('button:has-text("offline")');
+    await page.click('.composer > *:first-child');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' OFFLINE DRAFT');
+    await waitForSaved(page);
+
+    await page.reload();
+    await page.locator('.composer').waitFor();
+    await expect(page.locator('[data-block-id="b0"]')).toContainText('OFFLINE DRAFT');
+  });
+});

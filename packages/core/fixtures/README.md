@@ -40,6 +40,7 @@ the contract quietly becomes a Web-only contract.
 | `history/delete-coalescing.json` | Backspace adjacency: each delete ends where the last began |
 | `history/forward-delete-coalescing.json` | Forward-delete adjacency: repeats at a fixed offset |
 | `history/coalesced-inverse-ordering.json` | Coalesced inverses replay newest-first |
+| `sync/state-machine.json` | Every (state, event) pair, including illegal ones, plus retry ceilings |
 | `operations/delete-mixed-marks-inverse.json` | Mixed-mark delete inverts to one InsertText per run |
 | `operations/add-mark-partial-inverse.json` | Only the sub-ranges that changed are un-marked on undo |
 | `operations/marks-overlap.json` | Canonical mark ordering (bold, italic, link) |
@@ -55,7 +56,6 @@ the contract quietly becomes a Web-only contract.
 | --- | --- |
 | `policy/validation.json` | Milestone 10 |
 | `intent/derivation.json` | Milestone 10 |
-| `sync/state-machine.json` | Milestone 6 |
 | `media/upload-fsm.json` | Milestone 11 |
 
 ## Runner

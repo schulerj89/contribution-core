@@ -1,0 +1,101 @@
+/**
+ * An in-memory stand-in for the server.
+ *
+ * It genuinely applies operations and genuinely deduplicates by `opId`, because
+ * the property we most need to test — a lost acknowledgement must not duplicate
+ * the user's text — is only meaningful against a server that actually dedupes.
+ * A mock that echoed "ok" would make the test pass and prove nothing.
+ *
+ * Not a claim about production behaviour. It validates CLIENT behaviour under
+ * specified conditions (docs/TRADEOFFS.md §9).
+ */
+
+import { apply, createDocument } from '@contribution/core';
+import type {
+  ContributionDocument,
+  DocumentId,
+  LoggedOperation,
+  OpId,
+} from '@contribution/core';
+
+export type ServerResponse =
+  | { readonly kind: 'ack'; readonly ackedOpIds: readonly OpId[]; readonly serverVersion: number }
+  | { readonly kind: 'conflict'; readonly serverVersion: number }
+  | { readonly kind: 'error'; readonly retryable: boolean; readonly message: string };
+
+export class MockSyncServer {
+  private document: ContributionDocument;
+  /** Every opId ever accepted. The unit of idempotency. */
+  private readonly seen = new Set<string>();
+  private applied = 0;
+
+  constructor(documentId: DocumentId) {
+    this.document = createDocument(documentId);
+  }
+
+  /**
+   * Accept a batch.
+   *
+   * Already-seen operations are acknowledged WITHOUT being reapplied. That is
+   * the whole mechanism: the client cannot tell a first delivery from a resend,
+   * so the server has to be the one that remembers.
+   */
+  receive(ops: readonly LoggedOperation[]): ServerResponse {
+    const ackedOpIds: OpId[] = [];
+
+    for (const entry of ops) {
+      if (this.seen.has(entry.opId)) {
+        ackedOpIds.push(entry.opId);
+        continue;
+      }
+      try {
+        this.document = apply(this.document, entry.op).doc;
+      } catch (cause) {
+        // An operation the server cannot apply is a permanent failure, not a
+        // transient one — retrying it forever would hide the problem.
+        return { kind: 'error', retryable: false, message: `rejected ${entry.opId}: ${String(cause)}` };
+      }
+      this.seen.add(entry.opId);
+      this.applied += 1;
+      ackedOpIds.push(entry.opId);
+    }
+
+    return { kind: 'ack', ackedOpIds, serverVersion: this.document.version };
+  }
+
+  /** Operations actually folded in, as opposed to acknowledged. The gap
+   *  between this and ack count is exactly the deduplication. */
+  get appliedCount(): number {
+    return this.applied;
+  }
+
+  get version(): number {
+    return this.document.version;
+  }
+
+  snapshot(): ContributionDocument {
+    return this.document;
+  }
+
+  /**
+   * Seed the server with the document the client is starting from.
+   *
+   * A REAL GAP made explicit. Operations address blocks by id, so a server that
+   * has never seen the draft rejects the very first `InsertText` as unknown.
+   * A production implementation would negotiate this — the first sync pushes a
+   * snapshot, or the draft is created server-side and handed down — and that
+   * handshake is not built here.
+   *
+   * Seeding keeps the offline/replay/idempotency behaviour honest to test while
+   * leaving the missing piece named rather than papered over.
+   * See docs/OFFLINE-SYNC.md, "What this is, and is not".
+   */
+  setBaseline(document: ContributionDocument): void {
+    this.document = document;
+  }
+
+  /** Simulate another writer having advanced the server. */
+  forceVersion(version: number): void {
+    this.document = { ...this.document, version };
+  }
+}
