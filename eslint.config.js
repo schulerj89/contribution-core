@@ -52,4 +52,26 @@ export default tseslint.config(
     },
     rules: { 'no-console': 'off' },
   },
+  {
+    // The benchmark driver: a Node script that also contains browser code, in
+    // the `page.evaluate()` callbacks Playwright serializes and runs inside
+    // Chromium. Both sets of globals are genuinely in scope here, in different
+    // frames of the same file.
+    files: ['bench/**/*.mjs'],
+    languageOptions: {
+      globals: {
+        console: 'readonly',
+        process: 'readonly',
+        URL: 'readonly',
+        fetch: 'readonly',
+        AbortSignal: 'readonly',
+        setTimeout: 'readonly',
+        // Evaluated in the page, not in Node.
+        window: 'readonly',
+        navigator: 'readonly',
+        document: 'readonly',
+      },
+    },
+    rules: { 'no-console': 'off' },
+  },
 );

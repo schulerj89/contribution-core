@@ -4,8 +4,8 @@ An architecture prototype for a contribution composer — the journey from
 *"I have something to share"* to *published*, including the parts that are not
 an editor.
 
-> **10 of 13 milestones complete.** Remaining: the benchmark harness (8),
-> large-document stress (9), and the Failure Lab consolidation (12).
+> **11 of 13 milestones complete.** Remaining: large-document stress (9) and
+> the Failure Lab consolidation (12).
 >
 > The whole journey works end to end — compose, format, find a community,
 > satisfy its rules, attach media, survive a broken network and a refresh,
@@ -26,10 +26,12 @@ an editor.
 > on a 60Hz display by any editor, because waiting for the next vsync alone
 > averages ~8ms. Targets revised accordingly.
 >
-> Two claims from Milestone 1 were tested and turned out **false**, and both are
-> documented as such rather than quietly dropped: "adding a format touches two
-> files" (it cost five — [TRADEOFFS §17](docs/TRADEOFFS.md)), and the 4ms P50
-> target above.
+> Three claims made earlier in this project were tested and turned out **false
+> or incomplete**, and all three are documented as such rather than quietly
+> dropped: "adding a format touches two files" (it cost five —
+> [TRADEOFFS §17](docs/TRADEOFFS.md)); the 4ms P50 target above; and Milestone
+> 4's "our own work is not the problem", which was measuring two of the three
+> things a keystroke does.
 
 ## Can you use it?
 
@@ -127,9 +129,15 @@ pnpm e2e            # 35 browser tests, real Chromium
 pnpm e2e:demo       # the 90-second demo, start to finish
 ```
 
-`pnpm bench` is **not built** — it exits 1 and points at Milestone 8. The
-latency figures in [PERFORMANCE.md](docs/PERFORMANCE.md) are real measurements,
-but they are not yet repeatable in CI against a committed baseline.
+`pnpm bench` runs deterministic, seeded scenarios through the real input
+pipeline and `pnpm bench --compare` fails the build on a regression beyond a
+threshold — verified by injecting a 2ms stall into `apply()` and watching it
+catch it in 7 of 9 scenarios. It needs a dev server running.
+
+The harness immediately found something the previous three milestones had
+missed: **the input task is dominated by caret restoration, not by `apply()` or
+the DOM patch** — 97% of it for a large paste. Details and the corrected claim
+in [PERFORMANCE.md](docs/PERFORMANCE.md).
 
 ## What this prototype optimizes for
 

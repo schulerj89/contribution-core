@@ -48,6 +48,7 @@ import { SyncPanel } from './SyncPanel.js';
 import { CommunityPanel } from './CommunityPanel.js';
 import { MediaPanel } from './MediaPanel.js';
 import { Publish } from './Publish.js';
+import { installBenchHook } from './bench-hook.js';
 
 /**
  * The React ↔ editor seam.
@@ -327,6 +328,7 @@ export function Composer() {
         onInputEnd: (timing) => {
           collector.recordApply(timing.applyMs);
           collector.recordPatch(timing.patchMs);
+          collector.recordSelection(timing.selectionMs);
           // The whole task, not just the two steps the cost model happened to
           // name. This was dropped, so the stated target had never been
           // measured.
@@ -471,8 +473,11 @@ export function Composer() {
     };
     document.addEventListener('visibilitychange', onHide);
 
+    const uninstallBench = installBenchHook(editor, collector);
+
     return () => {
       cancelled = true;
+      uninstallBench();
       editorRef.current = null;
       document.removeEventListener('visibilitychange', onHide);
       cancelAnimationFrame(frameHandle);

@@ -429,11 +429,20 @@ which would mean it does not belong in this queue.
 
 ## Open questions
 
-- Does bypassing React for the editable surface actually show up in the P99, or
-  is it complexity bought on a hunch? **Milestone 8 decides with data.** If the
-  data says no, item 3 should be deleted.
+- ~~Does bypassing React for the editable surface actually show up in the P99?~~
+  **Answered.** Milestone 7 measured the counterfactual directly (§3) and
+  Milestone 8's harness confirms the shape: the synchronous input task is
+  0.2–0.5ms P50 for typing, and a React commit per keystroke would land on top
+  of that. The harness also found that the task is dominated by *selection
+  restore*, not by `apply` or the DOM patch — so the React bypass is buying
+  less than the original framing implied, and the next optimisation worth
+  making is in caret restoration rather than anywhere React touches.
 - Is the 500ms / 64-op persistence flush ceiling the right bound for worst-case
   data loss?
 - Should `ContributionIntent` be computed in a Worker at 100K chars, or is idle
   scheduling sufficient?
 - Where exactly does the `O(blocks)` copy stop being free? Milestone 9 answers.
+  The harness now makes it a one-command question: `pnpm bench --full` runs the
+  100K-char scenarios.
+- Why is caret restoration 3.2ms for a 2000-character paste when the DOM patch
+  is 0.00ms? Newly visible in Milestone 8, not yet investigated.

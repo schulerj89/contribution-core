@@ -62,6 +62,15 @@ export interface InputTiming {
   readonly taskMs: number;
   readonly applyMs: number;
   readonly patchMs: number;
+  /**
+   * Caret derivation plus writing the DOM selection.
+   *
+   * Added in Milestone 8 because the benchmark found a large-paste input task
+   * of 5.8ms whose `apply` and `patch` together accounted for 0.1ms of it. The
+   * remaining 98% was unattributed, and an unattributed majority makes the
+   * whole "our own work is not the problem" claim unfalsifiable.
+   */
+  readonly selectionMs: number;
   readonly stats: PatchStats;
 }
 
@@ -114,6 +123,7 @@ export class ContributionEditor {
   private disposed = false;
   /** Set by `commit` when measuring; read back by `runOperations`. */
   private lastPatchMs = 0;
+  private lastSelectionMs = 0;
 
   constructor(options: EditorOptions) {
     this.host = options.host;
@@ -263,16 +273,53 @@ export class ContributionEditor {
   }
 
   undo(): boolean {
-    const result = undoHistory(this.doc, this.history);
-    if (!result) return false;
-    this.commit(result.doc, result.history, result.applied);
-    return true;
+    return this.historyStep(undoHistory);
   }
 
   redo(): boolean {
-    const result = redoHistory(this.doc, this.history);
+    return this.historyStep(redoHistory);
+  }
+
+  /**
+   * Undo and redo, measured like any other input.
+   *
+   * They were previously unmeasured, because they arrive via `keydown` rather
+   * than `beforeinput` and so never touched `runOperations`. Ctrl+Z is a
+   * keystroke with the same latency budget as any other, and the benchmark
+   * scenario named `undo-redo-burst` was quietly reporting the latency of the
+   * typing that set it up.
+   */
+  private historyStep(
+    step: (
+      doc: ContributionDocument,
+      history: HistoryState,
+    ) => { doc: ContributionDocument; history: HistoryState; applied: readonly Operation[] } | null,
+  ): boolean {
+    const measure = this.hooks.onInputEnd;
+    const started = this.now();
+
+    const result = step(this.doc, this.history);
+    const applyMs = measure ? this.now() - started : 0;
+
+    // Started AFTER the null check, deliberately. Announcing an input that
+    // produced no mutation would leave the latency probe waiting for a paint
+    // that never comes, and add a phantom sample to the distribution.
     if (!result) return false;
-    this.commit(result.doc, result.history, result.applied);
+    this.hooks.onInputStart?.(started);
+
+    const previous = this.doc;
+    const stats = this.commit(result.doc, result.history, result.applied, previous, measure !== undefined);
+
+    if (measure) {
+      measure({
+        startedAt: started,
+        taskMs: this.now() - started,
+        applyMs,
+        patchMs: this.lastPatchMs,
+        selectionMs: this.lastSelectionMs,
+        stats,
+      });
+    }
     return true;
   }
 
@@ -337,6 +384,7 @@ export class ContributionEditor {
         taskMs: this.now() - started,
         applyMs,
         patchMs: this.lastPatchMs,
+        selectionMs: this.lastSelectionMs,
         stats,
       });
     }
@@ -356,6 +404,8 @@ export class ContributionEditor {
     const stats = patch(this.host, previous, next);
     this.lastPatchMs = measure ? this.now() - patchStart : 0;
 
+    const selectionStart = measure ? this.now() : 0;
+
     // Same task as the mutation: a caret that lands a frame late reads as lag
     // even when the glyph did not.
     const caret = this.caretAfter(applied, next);
@@ -363,6 +413,8 @@ export class ContributionEditor {
       this.selection = caret;
       writeSelection(this.host, caret.anchor, caret.focus);
     }
+
+    this.lastSelectionMs = measure ? this.now() - selectionStart : 0;
 
     this.snapshot = this.buildSnapshot();
 

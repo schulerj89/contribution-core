@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { MetricsCollector, MetricsSnapshot, Distribution, Observation } from '@contribution/perf';
 import { buildReport, captureEnvironment, serializeReport } from '@contribution/perf';
+import { isPanelEnabled, onPanelEnabledChange } from './bench-hook.js';
 import type { ContributionEditor } from '@contribution/dom';
 
 /**
@@ -25,8 +26,11 @@ export function MetricsPanel({
 }) {
   const [snapshot, setSnapshot] = useState<MetricsSnapshot | null>(null);
 
+  const [enabled, setEnabled] = useState(isPanelEnabled);
+  useEffect(() => onPanelEnabledChange(setEnabled), []);
+
   useEffect(() => {
-    if (!collector) return;
+    if (!collector || !enabled) return;
     const tick = () => {
       const doc = editor?.getDocument();
       if (doc) {
@@ -42,7 +46,7 @@ export function MetricsPanel({
     tick();
     const handle = window.setInterval(tick, REFRESH_MS);
     return () => window.clearInterval(handle);
-  }, [collector, editor]);
+  }, [collector, editor, enabled]);
 
   if (!snapshot) return null;
 

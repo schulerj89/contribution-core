@@ -144,14 +144,66 @@ Output:
 }
 ```
 
-**Not built yet — Milestone 8.** `pnpm bench` currently exits with a message
-saying so; it previously failed with a module-not-found error while this
-document described it as though it worked.
+**Built — Milestone 8.**
 
-When it lands: `bench/baselines/` holds committed reference runs,
-`bench/results/` is gitignored, and `pnpm bench --compare` diffs current against
-baseline and fails on regression beyond a threshold — making performance a build
-property rather than a periodic investigation.
+```
+pnpm bench                    9 default scenarios → bench/results/
+pnpm bench --full             the full 48-scenario matrix above
+pnpm bench --compare          diff against bench/baselines/, exit 1 on regression
+pnpm bench --update-baseline  overwrite the committed baseline
+pnpm bench --no-panel         run with the metrics panel's 500ms poll disabled
+pnpm bench --scenario <name>  one scenario
+```
+
+Requires a dev server (`pnpm dev`): the driver needs `window.__bench`, which is
+installed only in dev builds, because a global that can replace the user's
+document has no business in a production bundle. If the hook is missing the run
+fails loudly rather than benchmarking the 2-block starter document and labelling
+it 50K.
+
+### What is gated, and what is deliberately not
+
+The gate runs on `apply`, `domPatch` and `inputTask`. **Input→paint cannot fail
+a build.** Method A's P50 is ~8.3ms of vsync wait plus ~0.5ms of us, and method
+B is rounded to 8ms; gating on either builds a CI check that mostly measures the
+display's refresh rate. A flaky gate is worse than no gate, because it teaches
+people to re-run until green.
+
+Each threshold carries **both** a ratio and an absolute floor, and a metric must
+exceed both. Chromium clamps `performance.now()` to 0.1ms, so a P99 moving
+0.1 → 0.2ms is "+100%" and means nothing.
+
+**The floors were guessed first, and the first `--compare` against a fresh
+baseline failed on noise** — exactly the flakiness the paragraph above warns
+about. They were re-derived from measurement instead: eleven repeat runs at one
+commit on one machine, worst observed spread per metric.
+
+| Metric | Worst observed run-to-run spread | Floor |
+| --- | --- | --- |
+| `apply.p50` | 0.10ms | 0.3ms |
+| `apply.p99` | 1.10ms | 1.5ms |
+| `domPatch.p50` | 0.10ms | 0.3ms |
+| `domPatch.p99` | 0.30ms | 0.5ms |
+| `inputTask.p50` | 2.90ms | 3.5ms |
+| `inputTask.p99` | 3.00ms | 3.5ms |
+
+`inputTask` is far noisier than its own components because `large-paste` grows
+the document while measuring it. The tight floors on `apply` and `domPatch` are
+where the gate's resolution actually comes from; `inputTask` is a coarse
+backstop for a cost that appears in neither.
+
+Three verdicts, not two. A comparison that could not be *made* — missing
+scenario, fewer than 30 samples, or a different machine — is `inconclusive`
+(exit 2), never `pass`. **Latency baselines are machine properties**: the
+committed baseline was taken on 24 cores under Windows, and running `--compare`
+against it elsewhere reports `inconclusive` rather than inventing a verdict. CI
+needs its own baseline from its own container.
+
+Verified in both directions, after retuning: three consecutive `--compare` runs
+against the committed baseline all returned `PASS` (exit 0), and a deliberate
+**1ms** stall injected into `apply()` — half the size of the first test — was
+caught in 6 of 9 scenarios and exited 1. The gate resolves a 0.5ms shift in
+`apply.p50` while staying immune to the noise measured above.
 
 ## Rules for reporting
 
@@ -208,6 +260,91 @@ period. Candidate causes not yet distinguished: input delivery latency before
 our handler, Playwright's synthetic key pacing, the 500ms metrics-panel
 re-render, GC. **Open — Milestone 8 investigates with the proper harness.**
 No claim is made about it until then.
+
+> **Answered in Milestone 8 (below).** The panel re-render is ruled out by
+> measurement, and method B plus the frame-pacing and long-task probes agree
+> that nothing took 50ms to reach the screen. The tail is a property of method
+> A. This paragraph is left as written because it was the honest state of the
+> question at Milestone 4.
+
+### Milestone 8 — the benchmark harness, and what it found
+
+> **Method:** deterministic seeded input through the real input pipeline,
+> Chromium via Playwright, Windows 11, 24 cores, 60Hz. 40 warm-up inputs
+> discarded before measuring. Commit `550f9c7`. Metrics panel enabled.
+> One machine, one run.
+
+| Scenario | n | apply P50/P99 | patch P50/P99 | selection P50/P99 | task P50/P99 |
+| --- | --- | --- | --- | --- | --- |
+| `steady-typing-1k` | 200 | 0.00 / 0.10 | 0.00 / 0.20 | **0.20 / 1.70** | 0.20 / 2.00 |
+| `steady-typing-10k` | 200 | 0.00 / 0.10 | 0.00 / 0.20 | **0.20 / 0.70** | 0.30 / 0.90 |
+| `steady-typing-50k` | 200 | 0.00 / 0.10 | 0.10 / 0.40 | **0.30 / 2.40** | 0.40 / 3.00 |
+| `burst-insert-10k` | 200 | 0.00 / 0.10 | 0.00 / 0.20 | **0.20 / 1.30** | 0.20 / 1.70 |
+| `large-paste-10k` | 40 | 0.10 / 0.20 | 0.00 / 0.10 | **2.90 / 5.60** | 3.00 / 5.70 |
+| `formatting-burst-10k` | 60 | 0.00 / 0.20 | 0.10 / 0.50 | **0.30 / 1.60** | 0.50 / 2.50 |
+| `undo-redo-burst-10k` | 200 | 0.10 / 0.60 | 0.10 / 0.20 | **0.20 / 0.50** | 0.40 / 1.10 |
+| `delete-heavy-10k` | 200 | 0.00 / 0.10 | 0.00 / 0.30 | **0.20 / 1.70** | 0.30 / 2.20 |
+| `steady-typing-10k-4x` | 200 | 0.00 / 0.30 | 0.20 / 0.50 | **0.70 / 1.50** | 1.00 / 2.20 |
+
+All milliseconds. `0.00` means *below timer resolution*, not zero.
+
+Percentage of the input task spent restoring the caret, from the table above:
+**97% for `large-paste`**, 75% at `steady-typing-50k`, and the majority in every
+other scenario.
+
+#### 1. The input task is dominated by SELECTION RESTORE, not by apply or patch
+
+This is the harness's main finding, and it revises what Milestone 4 concluded.
+
+`selectionDuration` did not exist before this milestone. It was added because
+the first `large-paste` run reported a **5.8ms input task** whose `apply` and
+`patch` together accounted for **0.1ms** — 98% of the task was unattributed, and
+an unattributed majority makes "our own work is not the problem" unfalsifiable.
+
+With the probe added, the answer is unambiguous: **deriving the caret and
+writing the DOM selection is the largest component of the input task in every
+scenario**, and for a large paste it is 3.20ms of a 3.30ms task — 97%.
+
+Milestone 4 said "our own work is not the problem" on the strength of `apply`
+and `patch`. That was measuring two of the three things we do. The corrected
+statement: *the document mutation and the DOM patch are essentially free; the
+cost of a keystroke is putting the caret back.* Both parts still fit comfortably
+in a frame for typing — but only one of them was ever being watched.
+
+#### 2. The unexplained ~50ms P99 is not a user-visible stall
+
+Milestone 4 left this open with four candidates. Two are now answered.
+
+**The metrics panel is ruled out.** Two runs with `--no-panel` gave a method A
+P99 of **48.6ms and 47.9ms**, against **48.9ms** with the panel on. No effect.
+
+**Method B disagrees with method A at the tail, and B is the one that describes
+the user.** Across every run, B reports a P99 and a *maximum* of **24ms**, while
+A reports a P99 near 49ms and a max of 65ms. Over the same period the frame-pacing
+probe reports **zero dropped frames** and the long-task observer reports **zero
+long tasks**. Under 4× CPU throttling the two diverge further — A's P99 reaches
+112ms while B's max stays at 24ms.
+
+Three independent signals (B, frame pacing, long tasks) agree that nothing took
+50ms to reach the screen. The conclusion is that **method A's tail is a property
+of method A**, not of the editor: it measures to the first task after the next
+frame, so it absorbs any delay in the task queue — including the automation's
+own CDP traffic — that never delays presentation.
+
+The remaining untested candidate is Playwright's synthetic key pacing, which is
+the same explanation from the other side. **No claim is made that a human would
+see this tail; the evidence says they would not.** What is claimed is narrower
+than Milestone 4's framing: method A is a relative signal between commits on one
+machine, and its absolute tail should not be quoted as user-perceived latency.
+
+#### 3. Undo and redo had never been measured
+
+`undo-redo-burst` reported exactly the sample count of its setup typing. Undo
+and redo arrive via `keydown` rather than `beforeinput`, so they never went
+through the instrumented path — the scenario was reporting the latency of the
+typing that set it up. They are now measured like any other input, which is how
+`apply.p99` of 0.70ms for undo (against 0.10ms for typing) became visible:
+replaying a coalesced entry's inverses costs more than applying one operation.
 
 ### Milestone 7: what React would have cost
 

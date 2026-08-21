@@ -493,8 +493,8 @@ documents, burst input, CPU contention, and the network state matrix
 | 5 | IndexedDB drafts | Refresh recovers draft; writes provably off hot path | ✅ |
 | 6 | Offline queue + mock sync | Offline edit → reconnect → replay → ack | ✅ |
 | 7 | React shell + subscriptions | Render accounting proves toolbar doesn't re-render on typing | ✅ |
-| 8 | **Perf HUD + benchmark harness** | **`pnpm bench` produces comparable JSON** | ← next |
-| 9 | Large-document stress | 100K-char scenario runs; results recorded honestly, pass or fail | |
+| 8 | Perf HUD + benchmark harness | `pnpm bench` produces comparable JSON; `--compare` gates regressions | ✅ |
+| 9 | **Large-document stress** | **100K-char scenario runs; results recorded honestly, pass or fail** | ← next |
 | 10 | Community policies + recommendations | Debounced, abortable; `poll` format added — cost 5 files, not 2 (§17) | ✅ |
 | 11 | Resumable media | 60% → fail → editable → reconnect → resume | ✅ |
 | 12 | Failure Lab | All failure scenarios toggleable and repeatable | |

@@ -36,6 +36,15 @@ test.describe('the 90-second demo', () => {
     await page.click('[data-block-id="b0"]');
     await page.keyboard.press('End');
 
+    // Settle first. The composer's startup re-renders (wiring, draft recovery)
+    // are still landing for a few hundred milliseconds after `.composer`
+    // appears, and reading the counter before they finish measures startup
+    // rather than the typing loop. The render-accounting tests in
+    // composer.spec.ts warm up for the same reason; this one did not, and was
+    // quietly relying on those renders happening to land before it looked.
+    await page.keyboard.type('warmup');
+    await page.waitForTimeout(400);
+
     const rendersBefore = Number(
       await page.locator('html').getAttribute('data-renders-toolbar'),
     );

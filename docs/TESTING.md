@@ -223,7 +223,8 @@ pnpm run check:boundaries   dependency-direction enforcement
 pnpm run lint
 pnpm e2e               Playwright, real Chromium (35 tests)
 pnpm e2e:demo          just the 90-second demo, start to finish
-pnpm bench             NOT BUILT — exits 1, pointing at Milestone 8
+pnpm bench             deterministic scenarios → bench/results/ (needs `pnpm dev`)
+pnpm bench --compare   diff vs bench/baselines/; exit 1 regression, 2 inconclusive
 pnpm run verify        boundaries + typecheck + lint + test (CI entry point)
                        does NOT run e2e or bench
 ```

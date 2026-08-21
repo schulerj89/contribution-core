@@ -7,7 +7,7 @@
  * without importing @contribution/dom (docs/ARCHITECTURE.md §1).
  *
  * Milestone 4 implements both measurement methods, the platform observers, and
- * JSON export. The HUD and the benchmark harness are Milestone 8.
+ * JSON export, scenario generation, and baseline comparison.
  *
  * The one rule this package exists to enforce: a latency number is meaningless
  * without its method, scenario, and environment, so nothing here lets you
@@ -18,3 +18,5 @@ export * from './ring-buffer.js';
 export * from './latency-probe.js';
 export * from './platform-observers.js';
 export * from './collector.js';
+export * from './scenarios.js';
+export * from './compare.js';

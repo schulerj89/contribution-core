@@ -37,6 +37,14 @@ export interface MetricsSnapshot {
   readonly applyDuration: Distribution;
   readonly domPatchDuration: Distribution;
   /**
+   * Deriving the caret and writing the DOM selection.
+   *
+   * Reported separately because it turned out to dominate the input task for
+   * large inserts while `apply` and `patch` stayed near zero — see
+   * docs/PERFORMANCE.md, Milestone 8.
+   */
+  readonly selectionDuration: Distribution;
+  /**
    * The WHOLE synchronous input task: intent, apply, patch, selection restore.
    *
    * This is the number the "input task P99 < 2ms" target is stated over, and
@@ -75,6 +83,7 @@ export class MetricsCollector {
   private readonly framePacing = new FramePacingProbe();
   private readonly applyDuration = new DurationRecorder();
   private readonly patchDuration = new DurationRecorder();
+  private readonly selectionDuration = new DurationRecorder();
   private readonly taskDuration = new DurationRecorder();
   private readonly probeOverhead = new DurationRecorder(1024);
   private readonly now: () => number;
@@ -100,6 +109,10 @@ export class MetricsCollector {
 
   recordApply(durationMs: number): void {
     this.applyDuration.record(durationMs);
+  }
+
+  recordSelection(durationMs: number): void {
+    this.selectionDuration.record(durationMs);
   }
 
   recordPatch(durationMs: number): void {
@@ -134,6 +147,7 @@ export class MetricsCollector {
       },
       applyDuration: this.applyDuration.distribution(),
       domPatchDuration: this.patchDuration.distribution(),
+      selectionDuration: this.selectionDuration.distribution(),
       inputTaskDuration: this.taskDuration.distribution(),
       longTasks: this.longTasks.summary(),
       jsHeapBytes: readHeapBytes(this.view),
@@ -151,6 +165,7 @@ export class MetricsCollector {
     this.longTasks.reset();
     this.framePacing.reset();
     this.applyDuration.reset();
+    this.selectionDuration.reset();
     this.patchDuration.reset();
     this.taskDuration.reset();
     this.probeOverhead.reset();
@@ -173,6 +188,15 @@ export interface Environment {
   readonly deviceMemoryGb: number | null;
   /** Only meaningful if the harness applied throttling; 1 means none applied. */
   readonly cpuThrottle: number;
+  /**
+   * Whether the metrics panel's 500ms poll was running during the measurement.
+   *
+   * Recorded because it is a real difference between two otherwise identical
+   * runs — the panel re-render was a candidate cause for the unexplained P99
+   * in Milestone 4, and a number taken with it off is not comparable to one
+   * taken with it on.
+   */
+  readonly panelEnabled: boolean;
   readonly timestamp: string;
   readonly commit: string | null;
 }
@@ -197,7 +221,12 @@ export const METHOD_NOTES: Readonly<Record<LatencyMethod, string>> = {
 };
 
 export function captureEnvironment(
-  options: { cpuThrottle?: number; commit?: string | null; timestamp: string },
+  options: {
+    cpuThrottle?: number;
+    commit?: string | null;
+    timestamp: string;
+    panelEnabled?: boolean;
+  },
   view: typeof globalThis = globalThis,
 ): Environment {
   const navigatorLike = (view as { navigator?: Navigator & { deviceMemory?: number } }).navigator;
@@ -207,6 +236,7 @@ export function captureEnvironment(
     hardwareConcurrency: navigatorLike?.hardwareConcurrency ?? null,
     deviceMemoryGb: navigatorLike?.deviceMemory ?? null,
     cpuThrottle: options.cpuThrottle ?? 1,
+    panelEnabled: options.panelEnabled ?? true,
     // Passed in rather than read from a clock, so a report is reproducible and
     // this module stays testable without freezing time.
     timestamp: options.timestamp,

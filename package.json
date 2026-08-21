@@ -18,7 +18,7 @@
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "verify": "pnpm run check:boundaries && pnpm run typecheck && pnpm run lint && pnpm run test",
     "dev": "pnpm --filter @contribution/web run dev",
-    "bench": "node -e \"console.error('bench harness lands with Milestone 8; see docs/PERFORMANCE.md'); process.exit(1)\"",
+    "bench": "vite-node bench/run.mjs --",
     "e2e": "pnpm --filter @contribution/web run e2e",
     "e2e:demo": "pnpm --filter @contribution/web run e2e:demo"
   },
@@ -29,6 +29,9 @@
     "eslint": "^9.17.0",
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.18.1",
-    "vitest": "^2.1.8"
+    "vitest": "^2.1.8",
+    "vite-node": "^2.1.9",
+    "@playwright/test": "^1.49.1",
+    "@contribution/perf": "workspace:*"
   }
 }
