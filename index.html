@@ -225,8 +225,8 @@
           </p>
 
           <div class="stats">
-            <div><strong>521</strong><span>unit &amp; property tests</span></div>
-            <div><strong>36</strong><span>real-browser e2e tests</span></div>
+            <div><strong>525</strong><span>unit &amp; property tests</span></div>
+            <div><strong>37</strong><span>real-browser e2e tests</span></div>
             <div><strong>22</strong><span>cross-platform conformance fixtures</span></div>
             <div><strong>0</strong><span>React re-renders per keystroke</span></div>
           </div>
@@ -267,9 +267,10 @@
             would prove nothing — but nothing leaves the device.
           </li>
           <li>
-            <strong>IME composition is untested.</strong> <code>editor.ts</code> sits at 78% branch
-            coverage and composition is most of the gap. This is the largest correctness risk in the
-            repository, and it is stated rather than buried.
+            <strong>Multi-candidate IME and real devices are untested.</strong> Basic composition —
+            the path every keystroke takes on a phone keyboard — is now covered, including through
+            Chromium's real IME, after it turned out to be badly broken there. Candidate selection
+            for Chinese, Japanese and Korean, and behaviour on actual hardware, are not.
           </li>
         </ul>
         </div>
