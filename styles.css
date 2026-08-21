@@ -30,7 +30,12 @@ body {
 .wrap {
   max-width: 940px;
   margin: 0 auto;
-  padding: 0 24px;
+  /* padding-INLINE, not shorthand. `padding: 0 24px` also sets block padding to
+     zero, and because a class beats an element selector it silently overrode
+     `section { padding: 72px 0 }` on every `<section class="wrap">` — which is
+     what made whole sections collide. Restricting this to the inline axis makes
+     that mistake structurally impossible rather than merely fixed once. */
+  padding-inline: 24px;
 }
 
 h1, h2, h3 { line-height: 1.2; letter-spacing: -0.02em; }
@@ -46,7 +51,7 @@ code {
 /* --- hero ---------------------------------------------------------------- */
 
 .hero {
-  padding: 96px 0 72px;
+  padding: 104px 0 88px;
   border-bottom: 1px solid var(--line);
   background:
     radial-gradient(900px 400px at 50% -100px, rgba(79, 140, 255, 0.14), transparent 70%),
@@ -111,19 +116,20 @@ code {
 
 /* --- sections ------------------------------------------------------------ */
 
-section { padding: 72px 0; }
+section { padding-block: 88px; }
+
+/* Hairline between adjacent plain sections, so two runs of prose read as two
+   things rather than one long one. */
+section + section:not(.band) { border-top: 1px solid var(--line); }
 
 .band {
-  padding: 0;
   background: var(--bg-raised);
   border-block: 1px solid var(--line);
 }
 
-.band > .wrap { padding-block: 72px; }
-
 h2 { font-size: clamp(26px, 3.4vw, 34px); margin: 0 0 14px; }
 
-.section-lede { color: var(--muted); max-width: 44em; margin: 0 0 36px; }
+.section-lede { color: var(--muted); max-width: 44em; margin: 0 0 40px; }
 
 /* --- journey ------------------------------------------------------------- */
 
@@ -141,8 +147,10 @@ h2 { font-size: clamp(26px, 3.4vw, 34px); margin: 0 0 14px; }
   counter-increment: step;
   border: 1px solid var(--line);
   border-radius: 10px;
-  padding: 20px 22px;
+  padding: 22px 24px 24px;
   background: var(--bg-raised);
+  display: flex;
+  flex-direction: column;
 }
 
 .journey li::before {
@@ -152,7 +160,7 @@ h2 { font-size: clamp(26px, 3.4vw, 34px); margin: 0 0 14px; }
   color: var(--accent);
 }
 
-.journey h3 { font-size: 17px; margin: 6px 0 8px; }
+.journey h3 { font-size: 17px; margin: 8px 0 10px; }
 .journey p { margin: 0; color: var(--muted); font-size: 14.5px; }
 
 /* --- table --------------------------------------------------------------- */
@@ -196,7 +204,7 @@ td.hot { color: var(--hot); font-weight: 600; }
 .card {
   border: 1px solid var(--line);
   border-radius: 10px;
-  padding: 22px;
+  padding: 22px 24px 24px;
   background: var(--bg-raised);
 }
 
@@ -254,7 +262,7 @@ td.hot { color: var(--hot); font-weight: 600; }
 
 /* --- limits -------------------------------------------------------------- */
 
-.limits { padding: 0; margin: 0; list-style: none; display: grid; gap: 16px; }
+.limits { padding: 0; margin: 0; list-style: none; display: grid; gap: 20px; }
 
 .limits li {
   border-left: 2px solid var(--line);
@@ -285,4 +293,91 @@ footer p { margin: 0 0 12px; }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   * { transition: none !important; }
+}
+
+/* --- docs page ----------------------------------------------------------- */
+
+.topbar {
+  border-bottom: 1px solid var(--line);
+  padding: 18px 0;
+  position: sticky;
+  top: 0;
+  background: rgba(11, 13, 16, 0.92);
+  backdrop-filter: blur(8px);
+  z-index: 10;
+}
+
+.topbar .wrap { display: flex; align-items: center; gap: 20px; }
+
+.topbar a { color: var(--muted); text-decoration: none; font-size: 14px; }
+.topbar a:hover { color: var(--text); }
+.topbar .brand { color: var(--text); font-weight: 650; margin-right: auto; }
+
+.doc { padding-block: 56px; }
+
+.doc h2 {
+  margin-top: 56px;
+  padding-top: 28px;
+  border-top: 1px solid var(--line);
+}
+
+.doc h2:first-of-type { margin-top: 0; border-top: 0; padding-top: 0; }
+
+.doc h3 { font-size: 17px; margin: 32px 0 10px; }
+
+.doc p, .doc li { color: var(--muted); max-width: 46em; }
+.doc strong { color: var(--text); }
+
+.doc ul, .doc ol { padding-left: 20px; }
+.doc li { margin-bottom: 8px; }
+
+pre {
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.65;
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 18px 20px;
+  overflow-x: auto;
+  color: var(--text);
+}
+
+pre code { background: none; padding: 0; font-size: inherit; }
+
+.note {
+  border-left: 3px solid var(--accent);
+  background: rgba(79, 140, 255, 0.06);
+  padding: 14px 18px;
+  border-radius: 0 8px 8px 0;
+  margin: 22px 0;
+}
+
+.note.warn { border-left-color: var(--hot); background: rgba(255, 184, 107, 0.06); }
+.note p { margin: 0; max-width: none; }
+
+.toc {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 20px 24px;
+  background: var(--bg-raised);
+  margin-bottom: 48px;
+}
+
+.toc ol { margin: 0; padding-left: 20px; }
+.toc a { color: var(--accent); text-decoration: none; }
+.toc a:hover { text-decoration: underline; }
+
+/* --- responsive ---------------------------------------------------------- */
+
+@media (max-width: 640px) {
+  section { padding-block: 60px; }
+  .hero { padding: 72px 0 60px; }
+  .wrap { padding-inline: 20px; }
+  .stats { grid-template-columns: repeat(2, 1fr); }
+  .cta { flex-direction: column; align-items: stretch; }
+  .cta .button { text-align: center; }
+  .doc h2 { margin-top: 44px; }
+  pre { font-size: 12px; padding: 14px; }
+  .topbar { position: static; }
 }
