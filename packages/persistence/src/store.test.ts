@@ -79,6 +79,17 @@ function harness(options: { snapshotThresholdOps?: number } = {}) {
     errors,
     at: (ms: number) => (clock = ms),
     paint: () => painted.splice(0, painted.length).forEach((callback) => callback()),
+    /** A second store against the same database, not yet opened. */
+    make: () =>
+      new IndexedDbDraftStore({
+        draftId: DRAFT,
+        now: () => clock,
+        scheduleAfterPaint: (callback) => painted.push(callback),
+        factory: factory as unknown as IDBFactory,
+        ...(options.snapshotThresholdOps !== undefined
+          ? { snapshotThresholdOps: options.snapshotThresholdOps }
+          : {}),
+      }),
     /** Reopen the same database, as a page refresh would. */
     reopen: async () => {
       const next = new IndexedDbDraftStore({
@@ -300,6 +311,48 @@ describe('snapshot rewrite', () => {
   });
 });
 
+describe('the pre-load window', () => {
+  it('does not lose operations typed before open() resolved', async () => {
+    // The store buffers operations enqueued before recovery finishes, because
+    // it does not yet know where the log ends. The hazard is the DOCUMENT: if
+    // the snapshot written by a flush in that window is built from a document
+    // that load() rewound, it omits those operations while claiming to contain
+    // them, and they are skipped on the next recovery.
+    const h = harness({ snapshotThresholdOps: 2 });
+    let doc = startDoc();
+
+    // Session 1: establish a snapshot.
+    await h.store.open();
+    for (let i = 0; i < 2; i += 1) {
+      const op = typeAt(5 + i, 'x');
+      doc = apply(doc, op).doc;
+      h.store.enqueue(logged(op), doc, meta());
+      h.store.flush();
+    }
+    await h.store.settled();
+    h.store.close();
+
+    // Session 2: type BEFORE open() resolves.
+    const second = h.make();
+    const opening = second.open();
+    for (const char of ['Q', 'R']) {
+      const op = typeAt(doc.blocks[0]!.type === 'paragraph' ? 7 + (char === 'R' ? 1 : 0) : 0, char);
+      doc = apply(doc, op).doc;
+      second.enqueue(logged(op), doc, meta());
+    }
+    await opening;
+    second.flush();
+    await second.settled();
+    second.close();
+
+    const third = await h.reopen();
+    expect(documentText(third.recovered!.document), 'text typed before recovery was lost').toBe(
+      'helloxxQR',
+    );
+    third.close();
+  });
+});
+
 describe('pruning respects acknowledgement', () => {
   it('never prunes an operation the server has not confirmed', async () => {
     // Regression: pruning by snapshot alone destroyed unacknowledged
@@ -357,26 +410,44 @@ describe('pruning respects acknowledgement', () => {
 });
 
 describe('failure handling', () => {
-  it('surfaces a write failure instead of swallowing it', async () => {
+  it('keeps the editor working when the store is closed under it', async () => {
+    // Renamed. It was called "surfaces a write failure instead of swallowing
+    // it" and asserted only `not.toThrow()` — while its own comment conceded
+    // the batch is silently dropped. The name claimed the opposite of the
+    // behaviour AND of the assertion.
+    //
+    // What is actually true: a closed store drops the batch, and the editor
+    // does not crash. The drop is a real limitation, not a surfaced error.
     const h = harness();
     await h.store.open();
-    h.store.close(); // db is gone; the next flush cannot write
+    h.store.close();
 
     const doc = apply(startDoc(), typeAt(5, '!')).doc;
-    h.store.enqueue(logged(typeAt(5, '!')), doc, meta());
+    expect(() => h.store.enqueue(logged(typeAt(5, '!')), doc, meta())).not.toThrow();
     h.store.flush();
-    await h.store.settled();
-    // No db means the batch is dropped rather than erroring, but the editor
-    // must keep working either way.
-    expect(() => h.store.unsavedCount).not.toThrow();
+    await expect(h.store.settled()).resolves.toBeUndefined();
+    expect(h.errors, 'a closed store should drop quietly, not error').toEqual([]);
   });
 
-  it('throws a typed error when used before open()', async () => {
+  it('throws a typed error when a read is attempted before open()', async () => {
+    // Renamed and given an assertion that matches. It previously asserted
+    // `resolves.toBeUndefined()` and `not.toThrow()` — the opposite of "throws
+    // a typed error".
     const h = harness();
-    // A store that was never opened has no database; using it must be a typed
-    // failure rather than a null dereference.
-    await expect(h.store.settled()).resolves.toBeUndefined();
+    await expect(h.store.markAckedUpTo(1)).rejects.toThrowError(
+      expect.objectContaining({ code: 'STORAGE_UNAVAILABLE' }),
+    );
+    // Non-reads stay safe: enqueue and flush must never crash the editor.
     expect(() => h.store.flush()).not.toThrow();
+  });
+
+  it('does not leak a connection when closed while opening', async () => {
+    // StrictMode runs mount → cleanup → mount, so `close()` lands while
+    // `open()` is still in flight on every dev mount.
+    const h = harness();
+    const opening = h.store.open();
+    h.store.close();
+    await expect(opening).resolves.toBeNull();
   });
 
   it('reports storage as unavailable rather than crashing when IndexedDB is absent', async () => {

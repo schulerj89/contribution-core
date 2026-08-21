@@ -17,7 +17,14 @@ import { fileURLToPath } from 'node:url';
 
 import { apply } from './apply.js';
 import { deserialize, serialize } from './serialize.js';
-import { emptyHistory, recordOperation, undo, undoEntryCount } from './history.js';
+import {
+  MAX_COALESCED_OPS,
+  MAX_UNDO_ENTRIES,
+  emptyHistory,
+  recordOperation,
+  undo,
+  undoEntryCount,
+} from './history.js';
 import { OperationError } from './errors.js';
 import type { ContributionDocument } from './document.js';
 import { retryCeiling, syncTransition } from './sync-machine.js';
@@ -47,6 +54,8 @@ interface Fixture {
     }[];
     /** Backoff ceiling per attempt, without jitter. */
     readonly retryCeilings?: readonly { attempt: number; ceilingMs: number }[];
+    /** Undo bounds — contract values, not local tuning knobs. */
+    readonly historyBounds?: { maxCoalescedOps: number; maxUndoEntries: number };
   };
   /** Recorded, intentional divergence. Unknown platforms are ignored. */
   readonly platformOverrides?: Record<string, { then?: Fixture['then']; reason: string }>;
@@ -62,6 +71,7 @@ const KNOWN_THEN_KEYS = [
   'afterUndoAll',
   'syncTransitions',
   'retryCeilings',
+  'historyBounds',
 ];
 
 function loadFixtures(dir: string): { path: string; fixture: Fixture }[] {
@@ -146,6 +156,11 @@ describe('conformance fixtures', () => {
       for (const { attempt, ceilingMs } of fixture.then.retryCeilings) {
         expect(retryCeiling(attempt), `ceiling at attempt ${attempt}`).toBe(ceilingMs);
       }
+    }
+
+    if (fixture.then.historyBounds) {
+      expect(MAX_COALESCED_OPS).toBe(fixture.then.historyBounds.maxCoalescedOps);
+      expect(MAX_UNDO_ENTRIES).toBe(fixture.then.historyBounds.maxUndoEntries);
     }
 
     if (fixture.then.afterUndoAll !== undefined) {

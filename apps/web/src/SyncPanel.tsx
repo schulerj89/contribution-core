@@ -27,6 +27,8 @@ export function SyncPanel({
   sync,
   transport,
   compare,
+  simulateRemoteEdit,
+  onResolve,
 }: {
   sync: SyncEngine | null;
   transport: MockTransport | null;
@@ -34,6 +36,8 @@ export function SyncPanel({
    *  diagnostic — and the only way a test can observe whether replication
    *  actually worked, rather than whether a badge changed colour. */
   compare: (() => { client: string; server: string }) | null;
+  simulateRemoteEdit: (() => void) | null;
+  onResolve: (() => void) | null;
 }) {
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [mode, setMode] = useState<NetworkMode>('online');
@@ -86,7 +90,7 @@ export function SyncPanel({
           </span>
         )}
         {status.state === 'conflict' && (
-          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => sync.resolveConflict()}>
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => onResolve?.()}>
             Resolve
           </button>
         )}
@@ -107,6 +111,15 @@ export function SyncPanel({
             {option}
           </button>
         ))}
+        <span className="toolbar__spacer" />
+        <button
+          type="button"
+          title="Force a version conflict, as another writer would"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => simulateRemoteEdit?.()}
+        >
+          simulate remote edit
+        </button>
       </div>
 
       {isStalled(status.state) && (

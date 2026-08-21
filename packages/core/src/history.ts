@@ -24,6 +24,38 @@ import { apply } from './apply.js';
 export const COALESCE_WINDOW_MS = 300;
 
 /**
+ * Ceiling on operations merged into ONE undo entry.
+ *
+ * Two problems without it, both measured. Merging rebuilds the entry's arrays,
+ * so the cost is O(n) per keystroke and O(n²) over a burst: 0.0075 ms/keystroke
+ * at the start of a paragraph, 0.0278 ms by keystroke 8000 — inside the input
+ * task, and the fastest-growing term in it. And the entry itself is unbounded;
+ * 8000 uninterrupted keystrokes held 16,000 operations in memory.
+ *
+ * The window slides (it is measured from the previous operation, not the entry
+ * start), so continuous typing never closes an entry on its own. This is the
+ * only thing that does.
+ *
+ * 200 is generous: at ~8 characters/second it is ~25 seconds of typing with no
+ * pause longer than 300 ms and no caret movement. Reaching it means undo
+ * removes a large chunk at once, which is the accepted cost of bounding both
+ * the copy and the memory.
+ *
+ * Part of the cross-platform contract — a client with a different ceiling
+ * removes a different amount of text on undo.
+ */
+export const MAX_COALESCED_OPS = 200;
+
+/**
+ * Ceiling on undo entries retained.
+ *
+ * Without it the stack grows for the lifetime of the draft. The oldest entries
+ * are dropped, so undo reaches back a bounded distance rather than forever —
+ * standard editor behaviour, and the alternative is unbounded memory.
+ */
+export const MAX_UNDO_ENTRIES = 200;
+
+/**
  * One undo step. May hold several operations that were coalesced because they
  * read as a single edit to the user (typing a word).
  */
@@ -54,6 +86,7 @@ export type CoalesceReason =
   | 'different-kind'
   | 'not-adjacent'
   | 'window-expired'
+  | 'entry-full'
   | 'not-coalescable';
 
 export interface CoalesceDecision {
@@ -87,6 +120,12 @@ export function decideCoalesce(
   if (last.blockId !== op.blockId) return { merge: false, reason: 'different-block' };
   if (timestamp - pending.timestamp > COALESCE_WINDOW_MS) {
     return { merge: false, reason: 'window-expired' };
+  }
+
+  // Bounded merge. See MAX_COALESCED_OPS: an unbounded entry makes every
+  // subsequent keystroke in the burst more expensive than the last.
+  if (pending.operations.length >= MAX_COALESCED_OPS) {
+    return { merge: false, reason: 'entry-full' };
   }
 
   if (last.type === 'InsertText' && op.type === 'InsertText') {
@@ -150,7 +189,11 @@ export function recordOperation(
     };
   }
 
-  const committed = state.pending ? [...state.undoStack, state.pending] : state.undoStack;
+  const appended = state.pending ? [...state.undoStack, state.pending] : state.undoStack;
+  // Drop the oldest entries rather than letting the stack grow for the life of
+  // the draft. Undo reaches back a bounded distance; memory stays bounded.
+  const committed =
+    appended.length > MAX_UNDO_ENTRIES ? appended.slice(appended.length - MAX_UNDO_ENTRIES) : appended;
 
   return {
     undoStack: committed,

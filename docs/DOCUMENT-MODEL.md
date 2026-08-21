@@ -162,6 +162,19 @@ Any other operation, a selection change to a different block, or a blur closes
 the current entry. The result is that undo removes a word, not a letter, which
 is what users expect.
 
+**Two bounds, both contract values.** The window slides — it is measured from
+the previous operation, not the entry start — so continuous typing never closes
+an entry on its own:
+
+| Bound | Value | Why |
+| --- | --- | --- |
+| `MAX_COALESCED_OPS` | 200 | Merging rebuilds the entry's arrays, so an uncapped entry is `O(n)` per keystroke and `O(n²)` over a burst, **inside the input task**. Measured: 0.0075 ms/keystroke at the start of a paragraph, 0.0278 ms by keystroke 8000, with a single entry holding 16,000 operations |
+| `MAX_UNDO_ENTRIES` | 200 | The stack otherwise grows for the life of the draft |
+
+Reaching the first means undo removes a large chunk at once — the accepted cost
+of bounding both the copy and the memory. At ~8 characters/second, 200 is ~25
+seconds of typing with no pause over 300 ms and no caret movement.
+
 **Operations that change nothing are not recorded.** An empty `InsertText`, a
 zero-length `DeleteText`, or an `AddMark` over an already-marked range returns
 an empty inverse. Such an operation still advances `version` — version counts

@@ -75,6 +75,8 @@ interface Wiring {
   readonly sync: SyncEngine;
   readonly transport: MockTransport;
   readonly compare: () => { client: string; server: string };
+  readonly simulateRemoteEdit: () => void;
+  readonly resolveConflict: () => void;
 }
 
 interface RecoveryState {
@@ -87,6 +89,8 @@ interface RecoveryState {
 
 export function Composer() {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  /** Read by the conflict handler, which is constructed before the editor. */
+  const editorRef = useRef<ContributionEditor | null>(null);
   /**
    * State, not refs.
    *
@@ -129,7 +133,14 @@ export function Composer() {
     // first operation addresses a block it has never seen. Real initial-document
     // negotiation is NOT built — see MockSyncServer.setBaseline.
     server.setBaseline(FRESH_DOCUMENT());
-    const transport = new MockTransport({ server, profile: PROFILES.online });
+    const transport = new MockTransport({
+      server,
+      profile: PROFILES.online,
+      // OFF by default. Strict version checking false-conflicts on a mixed
+      // batch after a lost acknowledgement — see MockTransport.setCheckVersion.
+      // The Failure Lab turns it on deliberately to exercise the conflict path.
+      checkVersion: false,
+    });
     const sync = new SyncEngine({
       transport,
       clientId: CLIENT_ID,
@@ -142,6 +153,28 @@ export function Composer() {
       // comment claiming otherwise — so nothing was ever acknowledged, every
       // reload re-pushed the entire log, and the acked flag could not protect
       // anything from pruning.
+      onError: (error) => console.error('[sync]', error),
+      onConflict: () => {
+        // "Server wins with a local backup" — the backup half was documented
+        // since Milestone 1 and never written, so it was really just
+        // "server wins". The engine signals; the document comes from the
+        // editor, which is the only thing that holds it.
+        const local = editorRef.current?.getDocument();
+        if (!local) return;
+        void store
+          .writeConflictBackup(
+            local,
+            {
+              draftId: DRAFT_ID,
+              lifecycle: 'draft',
+              updatedAt: Date.now(),
+              lastAckedSeq: 0,
+              targetCommunityId: null,
+            },
+            asDraftId(`${DRAFT_ID}-conflict-${Date.now()}`),
+          )
+          .catch((error: unknown) => console.error('[persistence] backup failed', error));
+      },
       onAcked: (opIds) => {
         void store.markAckedIds(opIds).catch((error: unknown) => {
           console.error('[persistence] markAcked failed', error);
@@ -212,6 +245,7 @@ export function Composer() {
       frameHandle = requestAnimationFrame(onFrame);
     });
 
+    editorRef.current = editor;
     setWiring({
       editor,
       collector,
@@ -223,6 +257,16 @@ export function Composer() {
         client: documentText(editor.getDocument()),
         server: documentText(server.snapshot()),
       }),
+      /** Failure Lab: force exactly one version conflict. */
+      simulateRemoteEdit: () => {
+        transport.setCheckVersion(true);
+        server.forceVersion(server.version + 1);
+      },
+      resolveConflict: () => {
+        transport.setCheckVersion(false);
+        sync.setServerVersion(server.version);
+        sync.resolveConflict();
+      },
     });
 
     // Recovery is async, so the editor mounts with a fresh document and is
@@ -256,6 +300,9 @@ export function Composer() {
         // snapshot starts and receives exactly the operations that took the
         // client from there to here.
         server.setBaseline(recovered.snapshotDocument);
+        // And tell the engine where the server now is, or its first send
+        // claims version 0 against a snapshot that is not, and false-conflicts.
+        sync.setServerVersion(recovered.snapshotDocument.version);
 
         // The WHOLE tail, not just the unacknowledged part. Resending an
         // operation the server already has is free (that is what opId
@@ -284,6 +331,7 @@ export function Composer() {
 
     return () => {
       cancelled = true;
+      editorRef.current = null;
       document.removeEventListener('visibilitychange', onHide);
       cancelAnimationFrame(frameHandle);
       editor.dispose();
@@ -310,6 +358,8 @@ export function Composer() {
         sync={wiring?.sync ?? null}
         transport={wiring?.transport ?? null}
         compare={wiring?.compare ?? null}
+        simulateRemoteEdit={wiring?.simulateRemoteEdit ?? null}
+        onResolve={wiring?.resolveConflict ?? null}
       />
       <MetricsPanel collector={wiring?.collector ?? null} editor={wiring?.editor ?? null} />
     </>

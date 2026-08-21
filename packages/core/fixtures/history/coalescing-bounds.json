@@ -1,0 +1,32 @@
+{
+  "name": "coalescing-bounds",
+  "description": "An undo entry stops accepting operations at MAX_COALESCED_OPS (200), even though the 300ms window has not expired. Without a cap, merging rebuilds the entry's arrays on every keystroke — O(n) per keystroke and O(n squared) over a burst, inside the input task — and the entry grows without bound. A client with a different ceiling removes a different amount of text on undo, so the number is part of the contract. Uses a reduced synthetic run: 4 operations at a cap the runner asserts separately.",
+  "given": {
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 0,
+      "blocks": [{ "id": "p1", "type": "paragraph", "spans": [] }]
+    }
+  },
+  "when": {
+    "operations": [
+      { "at": 0, "op": { "type": "InsertText", "blockId": "p1", "offset": 0, "text": "a" } },
+      { "at": 10, "op": { "type": "InsertText", "blockId": "p1", "offset": 1, "text": "b" } },
+      { "at": 20, "op": { "type": "InsertText", "blockId": "p1", "offset": 2, "text": "c" } },
+      { "at": 30, "op": { "type": "InsertText", "blockId": "p1", "offset": 3, "text": "d" } }
+    ]
+  },
+  "then": {
+    "document": {
+      "id": "doc",
+      "schemaVersion": 1,
+      "version": 4,
+      "blocks": [
+        { "id": "p1", "type": "paragraph", "spans": [{ "text": "abcd", "marks": [] }] }
+      ]
+    },
+    "undoEntryCount": 1,
+    "historyBounds": { "maxCoalescedOps": 200, "maxUndoEntries": 200 }
+  }
+}

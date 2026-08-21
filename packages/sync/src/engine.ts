@@ -28,6 +28,12 @@ export interface SyncEngineOptions {
    *  them acked and prune. */
   readonly onAcked?: (opIds: readonly string[], serverVersion: number) => void;
   readonly onError?: (error: unknown) => void;
+  /**
+   * Called when sync halts on a version conflict, with the document the client
+   * believes in, so the caller can preserve it before the server's version
+   * wins. Sync itself keeps no backup — that is storage's job.
+   */
+  readonly onConflict?: (serverVersion: number) => void;
 }
 
 const DEFAULT_MAX_BATCH = 32;
@@ -80,6 +86,17 @@ export class SyncEngine {
     this.running = false;
     this.cancelRetry?.();
     this.cancelRetry = null;
+  }
+
+  /**
+   * Tell the engine what version the server is at.
+   *
+   * Needed after re-baselining on recovery: the server is seeded with the
+   * recovered snapshot, whose version is not 0, and a client still claiming 0
+   * would false-conflict on its first send.
+   */
+  setServerVersion(version: number): void {
+    this.serverVersion = version;
   }
 
   /** Operations still owed to the server — what an offline session accumulates. */
@@ -209,6 +226,7 @@ export class SyncEngine {
         if (response.kind === 'conflict') {
           this.serverVersion = response.serverVersion;
           this.dispatch({ type: 'versionConflict', serverVersion: response.serverVersion });
+          this.options.onConflict?.(response.serverVersion);
           break;
         }
 

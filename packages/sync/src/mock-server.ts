@@ -51,7 +51,25 @@ export class MockSyncServer {
    * the whole mechanism: the client cannot tell a first delivery from a resend,
    * so the server has to be the one that remembers.
    */
-  receive(ops: readonly LoggedOperation[]): ServerResponse {
+  receive(ops: readonly LoggedOperation[], baseVersion?: number): ServerResponse {
+    // Version check. Previously `baseVersion` was accepted and ignored, so the
+    // server could NEVER return a conflict — the `versionConflict` transition,
+    // the engine's conflict branch, and the Resolve button were all unreachable
+    // while OFFLINE-SYNC.md described them as built.
+    //
+    // `undefined` means the caller is not participating in version checking,
+    // which keeps the deduplication tests independent of it.
+    // A batch we have seen in its entirety is a pure replay — the client
+    // resending after a lost acknowledgement. It must be acked WITHOUT a
+    // version check: the client's `baseVersion` is necessarily stale (it never
+    // heard the version that its own operations produced), so checking would
+    // turn every recovered lost-ack into a false conflict.
+    const allSeen = ops.length > 0 && ops.every((entry) => this.seen.has(entry.opId));
+
+    if (!allSeen && baseVersion !== undefined && baseVersion !== this.document.version) {
+      return { kind: 'conflict', serverVersion: this.document.version };
+    }
+
     const ackedOpIds: OpId[] = [];
 
     for (const entry of ops) {

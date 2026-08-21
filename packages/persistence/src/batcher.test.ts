@@ -18,7 +18,7 @@ function harness(options: { maxOps?: number; intervalMs?: number } = {}) {
   const painted: (() => void)[] = [];
   const flushes: { batch: readonly LoggedOperation[]; reason: FlushReason }[] = [];
 
-  const batcher = new WriteBatcher({
+  const batcher = new WriteBatcher<LoggedOperation>({
     now: () => clock,
     scheduleAfterPaint: (callback) => painted.push(callback),
     flush: (batch, reason) => flushes.push({ batch, reason }),
@@ -179,7 +179,7 @@ describe('explicit flush', () => {
   it('sends work enqueued during a flush to the NEXT batch', () => {
     const h = harness();
     const extra = op();
-    const reentrant = new WriteBatcher({
+    const reentrant = new WriteBatcher<LoggedOperation>({
       now: () => 0,
       scheduleAfterPaint: () => {},
       flush: (batch) => {
@@ -212,7 +212,7 @@ describe('flush failures', () => {
     // A quota error must not vanish. The batch is already swapped out, so the
     // caller owns retry — this test pins that the error propagates rather than
     // being swallowed inside the batcher.
-    const failing = new WriteBatcher({
+    const failing = new WriteBatcher<LoggedOperation>({
       now: () => 0,
       scheduleAfterPaint: () => {},
       flush: () => {

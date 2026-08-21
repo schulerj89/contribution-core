@@ -28,6 +28,7 @@ fixture suite**, a set of JSON files any language can execute.
 | **Operation semantics** | `apply` result for a given (doc, op) | Replay divergence = silent corruption |
 | **Inverse** | The exact inverse *list* each op produces | Undo differs across devices; a single-op inverse loses marks |
 | **Undo coalescing** | 300ms window, same block, adjacent, same kind | Undo removes a word on Web, a letter on iOS |
+| **Undo bounds** | 200 ops per entry, 200 entries retained | A different ceiling removes a different amount of text, and an uncapped one grows the input task |
 | **Validation errors** | Same violations for same (doc, policy) | Passes on Web, blocked on Android |
 | **Draft lifecycle** | `draft → dirty → saving → saved → publishing → published` | Recovery logic diverges |
 | **Sync state machine** | 6 states + transitions in OFFLINE-SYNC.md | Inconsistent status UI, wrong retry behavior |

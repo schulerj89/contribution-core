@@ -377,6 +377,47 @@ describe('retry and backoff', () => {
   });
 });
 
+describe('version conflict', () => {
+  // Previously unreachable: the mock ignored `baseVersion`, so this whole
+  // branch — and the Resolve button in the UI — was dead while the docs
+  // described it as built.
+
+  it('halts when another writer has advanced the server', async () => {
+    seq = 0;
+    const server = new MockSyncServer(asDocumentId('doc'));
+    const transport = new MockTransport({
+      server,
+      profile: PROFILES.online,
+      delay: () => Promise.resolve(),
+      checkVersion: true,
+    });
+    const clock = 0;
+    const timers = new Map<number, { at: number; callback: () => void }>();
+    let nextId = 0;
+    const engine = new SyncEngine({
+      transport,
+      clientId: CLIENT,
+      now: () => clock,
+      random: () => 0.5,
+      schedule: (delayMs, callback) => {
+        const id = (nextId += 1);
+        timers.set(id, { at: clock + delayMs, callback });
+        return () => timers.delete(id);
+      },
+    });
+    engine.start();
+
+    // Someone else edited the document while we were away.
+    server.forceVersion(99);
+    engine.enqueue(op('mine'));
+    await settle();
+
+    expect(engine.status.state).toBe('conflict');
+    expect(engine.pending(), 'dropped the operation on a conflict').toHaveLength(1);
+    expect(server.appliedCount, 'applied against a stale base version').toBe(0);
+  });
+});
+
 describe('conflict halts sending', () => {
   it('stops calling the transport once conflicted', async () => {
     // The existing conflict tests assert the STATE. A mutant that removed both

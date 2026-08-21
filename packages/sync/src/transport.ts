@@ -64,6 +64,11 @@ export interface PushRequest {
   readonly baseVersion: number;
 }
 
+/** Whether the transport forwards `baseVersion` for the server to check. */
+export interface MockTransportBehaviour {
+  readonly checkVersion?: boolean;
+}
+
 export interface SyncTransport {
   push(request: PushRequest, signal?: AbortSignal): Promise<ServerResponse>;
 }
@@ -81,7 +86,7 @@ export function createRandom(seed: number): () => number {
   };
 }
 
-export interface MockTransportOptions {
+export interface MockTransportOptions extends MockTransportBehaviour {
   readonly server: MockSyncServer;
   readonly profile?: NetworkProfile;
   /** Injected so tests contain no timers. Defaults to a real delay. */
@@ -93,6 +98,7 @@ export class MockTransport implements SyncTransport {
   private random: () => number;
   private readonly server: MockSyncServer;
   private readonly delay: (ms: number) => Promise<void>;
+  private checkVersion: boolean;
 
   /** Batches that reached the server but whose ack was discarded. Exposed so a
    *  test can assert the difference between "not delivered" and "not acked". */
@@ -106,6 +112,31 @@ export class MockTransport implements SyncTransport {
     this.profile = options.profile ?? ONLINE_PROFILE;
     this.random = createRandom(this.profile.seed);
     this.delay = options.delay ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.checkVersion = options.checkVersion ?? false;
+  }
+
+  /**
+   * Turn `baseVersion` checking on or off at runtime.
+   *
+   * OFF by default, and that is a deliberate limitation rather than an
+   * oversight. Strict version checking is incompatible with at-least-once
+   * delivery unless the server tracks a per-client acknowledged version:
+   *
+   *   1. A batch is delivered and applied; the acknowledgement is lost.
+   *   2. The client's `baseVersion` is now permanently stale — it never heard
+   *      the version its own operations produced.
+   *   3. It resends. A batch of ONLY already-seen operations is fine (see
+   *      `MockSyncServer.receive`, which treats that as a pure replay), but a
+   *      MIXED batch — old operations plus ones typed since — cannot be
+   *      version-checked against anything meaningful, and false-conflicts.
+   *
+   * Fixing that properly means per-client acked-version tracking on the
+   * server, which is real distributed-systems machinery and out of scope here.
+   * So checking is exposed as a Failure Lab control: switch it on to make the
+   * conflict path reachable and demonstrable, which is what it is for.
+   */
+  setCheckVersion(enabled: boolean): void {
+    this.checkVersion = enabled;
   }
 
   setProfile(profile: NetworkProfile): void {
@@ -139,7 +170,10 @@ export class MockTransport implements SyncTransport {
       return { kind: 'error', retryable: true, message: `network unreachable (${this.profile.mode})` };
     }
 
-    const response = this.server.receive(request.ops);
+    const response = this.server.receive(
+      request.ops,
+      this.checkVersion ? request.baseVersion : undefined,
+    );
 
     // Reached the server and was applied — but the client will never hear so.
     // On retry the same opIds arrive again and must be deduplicated.

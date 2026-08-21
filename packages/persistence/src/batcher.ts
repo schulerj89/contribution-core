@@ -13,32 +13,31 @@
  */
 
 import { PERSIST_FLUSH_INTERVAL_MS, PERSIST_FLUSH_MAX_OPS } from '@contribution/core';
-import type { LoggedOperation } from '@contribution/core';
 
 export type FlushReason = 'max-ops' | 'interval' | 'explicit' | 'visibility-change';
 
-export interface BatcherOptions {
+export interface BatcherOptions<T> {
   readonly maxOps?: number;
   readonly intervalMs?: number;
   /** Injected: no clock of our own, so the boundaries are directly testable. */
   readonly now: () => number;
   /** Runs a callback after the next paint. Never inside the input task. */
   readonly scheduleAfterPaint: (callback: () => void) => void;
-  readonly flush: (batch: readonly LoggedOperation[], reason: FlushReason) => void;
+  readonly flush: (batch: readonly T[], reason: FlushReason) => void;
 }
 
-export class WriteBatcher {
+export class WriteBatcher<T> {
   private readonly maxOps: number;
   private readonly intervalMs: number;
   private readonly now: () => number;
   private readonly scheduleAfterPaint: (callback: () => void) => void;
-  private readonly doFlush: BatcherOptions['flush'];
+  private readonly doFlush: BatcherOptions<T>['flush'];
 
-  private queue: LoggedOperation[] = [];
+  private queue: T[] = [];
   private oldestQueuedAt: number | null = null;
   private scheduled = false;
 
-  constructor(options: BatcherOptions) {
+  constructor(options: BatcherOptions<T>) {
     this.maxOps = options.maxOps ?? PERSIST_FLUSH_MAX_OPS;
     this.intervalMs = options.intervalMs ?? PERSIST_FLUSH_INTERVAL_MS;
     this.now = options.now;
@@ -52,7 +51,7 @@ export class WriteBatcher {
    * Does no I/O: it appends to an in-memory array and, at most once per frame,
    * asks to be woken after the next paint.
    */
-  enqueue(op: LoggedOperation): void {
+  enqueue(op: T): void {
     if (this.queue.length === 0) this.oldestQueuedAt = this.now();
     this.queue.push(op);
 

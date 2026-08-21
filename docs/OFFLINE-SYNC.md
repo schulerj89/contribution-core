@@ -137,9 +137,31 @@ replay, reconnect, and visible sync state — the entire demo.
 **Is not:** operational transformation, and not a CRDT. There is no correct
 concurrent multi-writer merge here.
 
-On a `baseVersion` conflict the prototype enters `conflict`, keeps the local
-document intact in a backup snapshot, and surfaces the state in the UI. It does
-not silently pick a winner.
+On a `baseVersion` conflict the prototype enters `conflict`, writes the local
+document to a separate draft record as a backup, and surfaces the state in the
+UI with an explicit Resolve action. It does not silently pick a winner.
+
+Both halves of that were unbuilt until an audit caught it: the mock ignored
+`baseVersion` entirely, so the conflict branch, the `versionConflict`
+transition and the Resolve button were all unreachable, and no backup snapshot
+existed anywhere. Both are now real and demonstrable via **simulate remote
+edit** in the sync panel.
+
+**Version checking is off by default, deliberately.** Strict `baseVersion`
+checking is incompatible with at-least-once delivery unless the server tracks a
+per-client acknowledged version:
+
+1. A batch is delivered and applied; the acknowledgement is lost.
+2. The client's `baseVersion` is now permanently stale — it never heard the
+   version its own operations produced.
+3. It resends. A batch of ONLY already-seen operations is handled: the server
+   treats it as a pure replay and acks without checking. But a **mixed** batch —
+   those operations plus ones typed since — cannot be checked against anything
+   meaningful, and false-conflicts.
+
+Per-client acked-version tracking is the real fix and is out of scope here. So
+checking is a Failure Lab control rather than a default: it exists to make the
+conflict path reachable and demonstrable, which is what this prototype is for.
 
 This is stated plainly because the alternative — claiming CRDT semantics on top
 of a last-writer-wins log — would be a claim we could not defend in review and

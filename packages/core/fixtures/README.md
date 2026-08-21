@@ -41,6 +41,7 @@ the contract quietly becomes a Web-only contract.
 | `history/forward-delete-coalescing.json` | Forward-delete adjacency: repeats at a fixed offset |
 | `history/coalesced-inverse-ordering.json` | Coalesced inverses replay newest-first |
 | `sync/state-machine.json` | Every (state, event) pair, including illegal ones, plus retry ceilings |
+| `history/coalescing-bounds.json` | The undo entry and stack ceilings |
 | `operations/delete-mixed-marks-inverse.json` | Mixed-mark delete inverts to one InsertText per run |
 | `operations/add-mark-partial-inverse.json` | Only the sub-ranges that changed are un-marked on undo |
 | `operations/marks-overlap.json` | Canonical mark ordering (bold, italic, link) |

@@ -41,9 +41,25 @@ export interface DraftStoreOptions {
   readonly onError?: (error: unknown) => void;
 }
 
+/**
+ * An operation together with the document it produced.
+ *
+ * The document travels WITH the operation rather than being read from mutable
+ * state when the batch is written. Reading it later was a real bug: `load()`
+ * rewinds the store's idea of the current document to the recovered one, so a
+ * flush in the pre-load window wrote a snapshot that omitted operations while
+ * claiming to contain them — they were then skipped on the next recovery and
+ * silently lost. Documents are structurally shared, so this costs one pointer.
+ */
+interface QueuedWrite {
+  readonly op: LoggedOperation;
+  readonly document: ContributionDocument;
+  readonly meta: DraftMeta;
+}
+
 export class IndexedDbDraftStore {
   private readonly draftId: DraftId;
-  private readonly batcher: WriteBatcher;
+  private readonly batcher: WriteBatcher<QueuedWrite>;
   private readonly snapshotThreshold: number;
   private readonly onError: (error: unknown) => void;
   private readonly options: DraftStoreOptions;
@@ -55,9 +71,8 @@ export class IndexedDbDraftStore {
   private lastAckedSeq = 0;
   private hasSnapshot = false;
   private loaded = false;
-  private readonly preloadBuffer: LoggedOperation[] = [];
-  private latestDocument: ContributionDocument | null = null;
-  private latestMeta: DraftMeta | null = null;
+  private closed = false;
+  private readonly preloadBuffer: QueuedWrite[] = [];
   private writing: Promise<void> = Promise.resolve();
   private inFlightCount = 0;
 
@@ -67,7 +82,7 @@ export class IndexedDbDraftStore {
     this.snapshotThreshold = options.snapshotThresholdOps ?? SNAPSHOT_REWRITE_THRESHOLD_OPS;
     this.onError = options.onError ?? ((error) => console.error('[persistence]', error));
 
-    this.batcher = new WriteBatcher({
+    this.batcher = new WriteBatcher<QueuedWrite>({
       now: options.now,
       scheduleAfterPaint: options.scheduleAfterPaint,
       flush: (batch, reason) => this.writeBatch(batch, reason),
@@ -86,7 +101,7 @@ export class IndexedDbDraftStore {
    * Returns null for a draft that has never been saved.
    */
   async open(): Promise<RecoveredDraft | null> {
-    this.db = await openDatabase({
+    const db = await openDatabase({
       name: DB_NAME,
       version: DB_VERSION,
       ...(this.options.factory ? { factory: this.options.factory } : {}),
@@ -105,6 +120,17 @@ export class IndexedDbDraftStore {
         }
       },
     });
+
+    // `close()` may have run while this was in flight — StrictMode does exactly
+    // that on every dev mount. Assigning unconditionally resurrected a handle
+    // that close() had already nulled, leaking an IndexedDB connection per
+    // mount and holding the database open against other tabs.
+    if (this.closed) {
+      db.close();
+      return null;
+    }
+
+    this.db = db;
     return this.load();
   }
 
@@ -135,8 +161,6 @@ export class IndexedDbDraftStore {
     this.snapshotSeq = record.snapshotSeq;
     this.lastAckedSeq = record.meta.lastAckedSeq;
     this.hasSnapshot = true;
-    this.latestDocument = recovered.document;
-    this.latestMeta = recovered.meta;
     this.loaded = true;
     this.drainPreloadBuffer();
     return recovered;
@@ -152,9 +176,6 @@ export class IndexedDbDraftStore {
    * break it.
    */
   enqueue(op: LoggedOperation, document: ContributionDocument, meta: DraftMeta): void {
-    this.latestDocument = document;
-    this.latestMeta = meta;
-
     // Until `load()` has run we do not know where the existing log ends, so we
     // cannot assign a sequence number. Numbering from 0 would collide with
     // stored entries — the oplog key is [draftId, seq] — and silently OVERWRITE
@@ -165,20 +186,20 @@ export class IndexedDbDraftStore {
     // never sits between the user and their cursor, which means edits before it
     // completes are expected, not exceptional.
     if (!this.loaded) {
-      this.preloadBuffer.push(op);
+      this.preloadBuffer.push({ op, document, meta });
       return;
     }
 
     this.seq += 1;
-    this.batcher.enqueue({ ...op, seq: this.seq });
+    this.batcher.enqueue({ op: { ...op, seq: this.seq }, document, meta });
   }
 
   /** Assign sequence numbers to anything typed before recovery finished. */
   private drainPreloadBuffer(): void {
     const buffered = this.preloadBuffer.splice(0, this.preloadBuffer.length);
-    for (const op of buffered) {
+    for (const entry of buffered) {
       this.seq += 1;
-      this.batcher.enqueue({ ...op, seq: this.seq });
+      this.batcher.enqueue({ ...entry, op: { ...entry.op, seq: this.seq } });
     }
   }
 
@@ -261,6 +282,32 @@ export class IndexedDbDraftStore {
     await transactionDone(transaction);
   }
 
+  /**
+   * Preserve the local document under a separate draft id before a conflict is
+   * resolved server-wins.
+   *
+   * OFFLINE-SYNC.md has promised this since Milestone 1 and nothing implemented
+   * it, so "server wins with a local backup" was really just "server wins".
+   * Written as its own draft record with no oplog, so it recovers as a plain
+   * read-only snapshot rather than replaying into the live draft.
+   */
+  async writeConflictBackup(
+    document: ContributionDocument,
+    meta: DraftMeta,
+    backupDraftId: DraftId,
+  ): Promise<void> {
+    const db = this.require();
+    const transaction = db.transaction(STORE_DRAFTS, 'readwrite');
+    transaction.objectStore(STORE_DRAFTS).put({
+      draftId: backupDraftId,
+      document: serialize(document) as ContributionDocument,
+      schemaVersion: document.schemaVersion,
+      meta: { ...meta, draftId: backupDraftId, lifecycle: 'draft' },
+      snapshotSeq: 0,
+    } satisfies DraftRecord);
+    await transactionDone(transaction);
+  }
+
   async putMedia(record: MediaRecord): Promise<void> {
     const db = this.require();
     const transaction = db.transaction(STORE_MEDIA, 'readwrite');
@@ -291,6 +338,7 @@ export class IndexedDbDraftStore {
   }
 
   close(): void {
+    this.closed = true;
     this.batcher.flush('explicit');
     this.db?.close();
     this.db = null;
@@ -306,25 +354,15 @@ export class IndexedDbDraftStore {
    * recovery would then reject as a gap. Serializing is cheap here because
    * flushes are at most a few per second.
    */
-  private writeBatch(batch: readonly LoggedOperation[], _reason: FlushReason): void {
+  private writeBatch(batch: readonly QueuedWrite[], _reason: FlushReason): void {
     this.inFlightCount += batch.length;
-    // Captured SYNCHRONOUSLY, at the moment the batch is formed.
-    //
-    // `persistBatch` runs later, off a promise chain, and the user keeps
-    // typing in the meantime — so by then `latestDocument` may be ahead of
-    // this batch. Reading it inside `persistBatch` pairs a newer document with
-    // an older sequence number, which is precisely the inconsistency that made
-    // recovery replay operations the snapshot already contained.
-    //
-    // Because the batcher swaps out the WHOLE queue, the last operation in
-    // `batch` is the most recently enqueued one, so this document is exactly
-    // "ops 1..highestSeq applied". That pairing is what makes it safe to
-    // advance `snapshotSeq` to `highestSeq` below.
-    const document = this.latestDocument;
-    const meta = this.latestMeta;
-
+    // The document comes from the LAST entry in the batch — the one whose
+    // sequence number the snapshot will claim. No mutable state is read here,
+    // so there is no window in which the document and the sequence can
+    // disagree.
+    const last = batch[batch.length - 1];
     this.writing = this.writing
-      .then(() => this.persistBatch(batch, document, meta))
+      .then(() => this.persistBatch(batch, last?.document ?? null, last?.meta ?? null))
       .catch((error: unknown) => this.onError(error))
       .finally(() => {
         this.inFlightCount -= batch.length;
@@ -332,14 +370,14 @@ export class IndexedDbDraftStore {
   }
 
   private async persistBatch(
-    batch: readonly LoggedOperation[],
+    batch: readonly QueuedWrite[],
     document: ContributionDocument | null,
     meta: DraftMeta | null,
   ): Promise<void> {
     const db = this.db;
     if (!db || batch.length === 0) return;
 
-    const highestSeq = (batch[batch.length - 1] as LoggedOperation).seq;
+    const highestSeq = (batch[batch.length - 1] as QueuedWrite).op.seq;
 
     // Write the document when there is no snapshot yet, or when the tail has
     // grown enough to make recovery expensive. NOT on every flush: serializing
@@ -353,8 +391,8 @@ export class IndexedDbDraftStore {
     const transaction = db.transaction([STORE_OPLOG, STORE_DRAFTS], 'readwrite');
     const oplog = transaction.objectStore(STORE_OPLOG);
 
-    for (const op of batch) {
-      oplog.put({ ...op, draftId: this.draftId, acked: false } satisfies OpLogRecord);
+    for (const entry of batch) {
+      oplog.put({ ...entry.op, draftId: this.draftId, acked: false } satisfies OpLogRecord);
     }
 
     if (writeSnapshot && document && meta) {

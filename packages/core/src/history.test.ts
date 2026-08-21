@@ -10,10 +10,12 @@
 import { describe, expect, it } from 'vitest';
 
 import { apply } from './apply.js';
-import { blockText } from './blocks.js';
+import { blockText, documentText } from './blocks.js';
 import { createDocument, createParagraph } from './factory.js';
 import {
   COALESCE_WINDOW_MS,
+  MAX_COALESCED_OPS,
+  MAX_UNDO_ENTRIES,
   canRedo,
   canUndo,
   commitPending,
@@ -165,6 +167,82 @@ describe('coalescing', () => {
 
     const op: Operation = { type: 'InsertText', blockId: bid('p1'), offset: 2, text: 'c' };
     expect(decideCoalesce(committed, op, 20)).toEqual({ merge: false, reason: 'no-pending' });
+  });
+});
+
+describe('bounded growth', () => {
+  // Both bounds exist because of measured, unbounded growth INSIDE the input
+  // task: merging rebuilds the entry's arrays, so an uncapped entry made every
+  // subsequent keystroke in a burst more expensive than the last (0.0075 →
+  // 0.0278 ms/keystroke over 8000 characters) and held 16,000 operations.
+
+  it('stops coalescing once an entry is full', () => {
+    let doc = startDoc();
+    let history = emptyHistory;
+    for (let i = 0; i < MAX_COALESCED_OPS + 50; i += 1) {
+      const op: Operation = { type: 'InsertText', blockId: bid('p1'), offset: i, text: 'x' };
+      const result = apply(doc, op);
+      // Same tight timestamps: the sliding window never expires, so the cap is
+      // the ONLY thing that can close the entry.
+      history = recordOperation(history, op, result.inverse, i * 10);
+      doc = result.doc;
+    }
+
+    expect(history.pending!.operations.length).toBeLessThanOrEqual(MAX_COALESCED_OPS);
+    expect(history.undoStack.length, 'the entry never closed').toBeGreaterThan(0);
+    expect(undoEntryCount(history)).toBe(2);
+  });
+
+  it('reports entry-full as the reason, distinct from the window expiring', () => {
+    let history = emptyHistory;
+    for (let i = 0; i < MAX_COALESCED_OPS; i += 1) {
+      const op: Operation = { type: 'InsertText', blockId: bid('p1'), offset: i, text: 'x' };
+      history = recordOperation(history, op, SOME_INVERSE, i);
+    }
+    const next: Operation = {
+      type: 'InsertText',
+      blockId: bid('p1'),
+      offset: MAX_COALESCED_OPS,
+      text: 'x',
+    };
+    expect(decideCoalesce(history, next, MAX_COALESCED_OPS)).toEqual({
+      merge: false,
+      reason: 'entry-full',
+    });
+  });
+
+  it('caps the undo stack, dropping the oldest entries', () => {
+    let history = emptyHistory;
+    // Each operation is its own entry: timestamps far apart.
+    for (let i = 0; i < MAX_UNDO_ENTRIES + 40; i += 1) {
+      const op: Operation = { type: 'InsertText', blockId: bid('p1'), offset: 0, text: 'x' };
+      history = recordOperation(history, op, SOME_INVERSE, i * 10_000);
+    }
+    expect(history.undoStack.length).toBeLessThanOrEqual(MAX_UNDO_ENTRIES);
+    expect(undoEntryCount(history)).toBeLessThanOrEqual(MAX_UNDO_ENTRIES + 1);
+  });
+
+  it('a full entry still undoes correctly', () => {
+    // Bounding must not break the guarantee it is bounding.
+    let doc = startDoc();
+    const before = documentText(doc);
+    let history = emptyHistory;
+    for (let i = 0; i < MAX_COALESCED_OPS + 10; i += 1) {
+      const op: Operation = { type: 'InsertText', blockId: bid('p1'), offset: i, text: 'y' };
+      const result = apply(doc, op);
+      history = recordOperation(history, op, result.inverse, i * 10);
+      doc = result.doc;
+    }
+
+    let current = doc;
+    let state = history;
+    for (;;) {
+      const undone = undo(current, state);
+      if (!undone) break;
+      current = undone.doc;
+      state = undone.history;
+    }
+    expect(documentText(current)).toBe(before);
   });
 });
 
