@@ -50,14 +50,25 @@ the contract quietly becomes a Web-only contract.
 | `operations/utf16-offsets.json` | Offsets are UTF-16 code units; an emoji occupies two |
 | `operations/invalid-offset-throws.json` | Out-of-range operations throw, never clamp |
 | `history/coalescing-window.json` | 300ms window measured from the previous operation |
+| `intent/derivation.json` | Topic-term ranking with an alphabetical tie-break; summary truncation; the FNV-1a content hash |
+| `policy/validation.json` | Violations in a FIXED order — it decides what the user is told to fix first |
+| `policy/title-missing-is-one-violation.json` | A blank required title is ONE violation, not one per title rule |
+| `policy/poll-format.json` | A poll is the `poll` format, not an image; and it round-trips |
+
+Plus, in `packages/media/fixtures/` with its own runner:
+
+| Path | Contract under test |
+| --- | --- |
+| `upload-machine.json` | 30 transitions incl. illegal pairs; `cancel`/`fatal` precedence; `blocksPublish` for all nine states |
+
+The upload machine lives outside `core` because `UploadEvent` carries a `File`,
+which is a DOM type, and `core` has no DOM lib and no dependencies.
 
 ## Still to write
 
 | Path | Lands with |
 | --- | --- |
-| `policy/validation.json` | Milestone 10 |
-| `intent/derivation.json` | Milestone 10 |
-| `media/upload-fsm.json` | Milestone 11 |
+| `media/chunk-manifest.json` | Chunk planning and hashing, currently unit-tested only |
 
 ## Runner
 
@@ -67,8 +78,9 @@ nothing else, because anything clever would be behavior a native client could
 not reproduce.
 
 Supported assertions: `then.document`, `then.inverse` (of the last operation),
-`then.undoEntryCount`, `then.afterUndoAll`, and `then.throws` (an
-`OperationError` code). Every fixture additionally asserts that its resulting
+`then.undoEntryCount`, `then.afterUndoAll`, `then.throws` (an `OperationError`
+code), `then.syncTransitions`, `then.retryCeilings`, `then.historyBounds`,
+`then.intent`, `then.violations`, and `then.isPublishable`. Every fixture additionally asserts that its resulting
 document survives a serialization round trip.
 
 Two guards keep the suite from passing vacuously:

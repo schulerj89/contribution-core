@@ -68,11 +68,28 @@ explanation.
 
 The authoritative list of what exists — and what is still to write — lives in
 [`packages/core/fixtures/README.md`](../packages/core/fixtures/README.md), so
-there is one place to keep current rather than two. The format is specified in
+there is one place to keep current rather than two. The runner refuses any
+fixture using an assertion it does not implement, so a fixture cannot pass by
+silently doing nothing. The format is specified in
 [DOCUMENT-MODEL.md](./DOCUMENT-MODEL.md).
 
-`policy/`, `intent/`, `sync/`, and `media/` fixtures land with the milestones
-that implement those contracts (10, 10, 9, and 11 respectively).
+**22 fixtures across two packages** as of Milestone 13. `policy/` and `intent/`
+landed with Milestone 10; the upload machine landed with Milestone 11 and lives
+in `packages/media/fixtures/` rather than `core`, because `UploadEvent` carries
+a `File` and `core` has no DOM lib. It has its own ~70-line runner, which is
+the same shape a Swift or Kotlin client would write.
+
+Two fixtures are worth reading as examples of what a fixture is FOR, since both
+pin behaviour a reimplementation would plausibly get wrong:
+
+- `policy/title-missing-is-one-violation.json` — a blank required title yields
+  ONE violation, not one per title rule. It uses a *whitespace-only* title,
+  because an empty string is usually special-cased anyway while `"   "` has
+  non-zero length and trips a naive length check.
+- `policy/poll-format.json` — a poll counts as the `poll` format and NOT as an
+  image. Three separate places in this codebase treated "not a text block" as a
+  synonym for "image", and all three were wrong the moment a second non-text
+  block type existed.
 
 When a platform must diverge, the fixture would carry an explicit
 `platformOverrides` key so divergence becomes a recorded decision rather than

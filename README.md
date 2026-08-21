@@ -4,23 +4,37 @@ An architecture prototype for a contribution composer — the journey from
 *"I have something to share"* to *published*, including the parts that are not
 an editor.
 
-> **Milestone 6 of 13 complete; 7 (React subscriptions) next.** There is a working editor: type, format, split blocks,
-> undo, redo. Underneath it are the pure TypeScript core (document model, nine
-> operations with inverses, coalescing undo, serialization) and a DOM layer that
-> patches only the blocks that changed. Covered by 261 unit and property tests,
-> 15 cross-platform conformance fixtures, and 8 real-browser end-to-end tests.
+> **10 of 13 milestones complete.** Remaining: the benchmark harness (8),
+> large-document stress (9), and the Failure Lab consolidation (12).
 >
-> Latency is now measured, with both methods live and JSON export. First
-> results in [PERFORMANCE.md](docs/PERFORMANCE.md): `apply()` and the DOM patch
-> are at or near timer resolution even at 50K characters, and the original
-> input→paint targets turned out to be a specification error — a 4ms P50 is not
-> achievable on a 60Hz display by any editor, because waiting for the next
-> vsync alone averages ~8ms. Targets revised accordingly.
+> The whole journey works end to end — compose, format, find a community,
+> satisfy its rules, attach media, survive a broken network and a refresh,
+> publish. The 90-second demo in [DEMO.md](docs/DEMO.md) is executed as a test,
+> so "the demo works" is a result rather than a rehearsal: `pnpm e2e:demo`.
+>
+> Underneath: a pure TypeScript core (document model, nine invertible
+> operations, coalescing undo, policy validation, intent derivation), a DOM
+> layer that patches only the blocks that changed, an IndexedDB operation log,
+> a sync engine, and a resumable chunked upload pipeline. Covered by **471 unit
+> and property tests, 22 cross-platform conformance fixtures, and 35
+> real-browser end-to-end tests.**
+>
+> Latency is measured with both methods live and JSON export. First results in
+> [PERFORMANCE.md](docs/PERFORMANCE.md): `apply()` and the DOM patch are at or
+> near timer resolution even at 50K characters, and the original input→paint
+> targets turned out to be a specification error — a 4ms P50 is not achievable
+> on a 60Hz display by any editor, because waiting for the next vsync alone
+> averages ~8ms. Targets revised accordingly.
+>
+> Two claims from Milestone 1 were tested and turned out **false**, and both are
+> documented as such rather than quietly dropped: "adding a format touches two
+> files" (it cost five — [TRADEOFFS §17](docs/TRADEOFFS.md)), and the 4ms P50
+> target above.
 
 ## Can you use it?
 
-For writing something and coming back to it — yes, as of Milestone 5. Verified
-in a real browser:
+Yes — the whole journey, end to end. Every row below is verified in a real
+browser, not asserted:
 
 | | |
 | --- | --- |
@@ -31,7 +45,7 @@ in a real browser:
 | syncs to a real backend | ❌ no server exists; transport is mocked |
 | attach media | ✅ works (chunked + resumable, against an in-page mock) |
 | pick a community / see its rules | ✅ works (recommendations are a deterministic in-page mock) |
-| publish | ❌ Milestone 13 |
+| publish | ✅ works (blocks on policy + incomplete uploads; the server is an in-page mock) |
 
 Drafts are stored locally in IndexedDB and recovered on load, and edits made
 offline queue up and replay on reconnect — including the case where the
@@ -53,6 +67,7 @@ falls outside the operation log.
 
 ```bash
 pnpm install && pnpm dev     # http://localhost:5173 — type in the composer
+pnpm e2e:demo                # or watch the 90-second demo run itself
 ```
 
 ## The thesis
@@ -69,7 +84,8 @@ must be provably somewhere else.
 ## Structure
 
 ```
-apps/web                  React shell + metrics panel (HUD and Failure Lab: M8, M12)
+apps/web                  React shell: composer chrome, community + media panels,
+                          publish, metrics (full HUD and Failure Lab: M8, M12)
 packages/core             pure TS domain — zero dependencies, no DOM, no clock
 packages/dom              input adapter + DOM renderer (owns the editable subtree)
 packages/persistence      IndexedDB drafts + operation log
@@ -89,6 +105,7 @@ peer package imports a peer, or if `core` references a platform global.
 
 | Document | What it covers |
 | --- | --- |
+| [DEMO.md](docs/DEMO.md) | The 90-second walkthrough — and it runs as a test |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | The plan. Start here. |
 | [HOT-PATH.md](docs/HOT-PATH.md) | Input → paint, and what is banned from it |
 | [DOCUMENT-MODEL.md](docs/DOCUMENT-MODEL.md) | Schema, operations, undo, invariants |
@@ -106,7 +123,13 @@ peer package imports a peer, or if `core` references a platform global.
 pnpm install
 pnpm run verify     # boundaries + typecheck + lint + tests
 pnpm dev            # http://localhost:5173
+pnpm e2e            # 35 browser tests, real Chromium
+pnpm e2e:demo       # the 90-second demo, start to finish
 ```
+
+`pnpm bench` is **not built** — it exits 1 and points at Milestone 8. The
+latency figures in [PERFORMANCE.md](docs/PERFORMANCE.md) are real measurements,
+but they are not yet repeatable in CI against a committed baseline.
 
 ## What this prototype optimizes for
 

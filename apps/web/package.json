@@ -9,7 +9,8 @@
     "build": "tsc --build && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "e2e:demo": "playwright test --grep \"90-second\""
   },
   "dependencies": {
     "@contribution/community": "workspace:*",

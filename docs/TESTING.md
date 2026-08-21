@@ -70,7 +70,7 @@ the first test red.
 
 ## 6. Browser — Playwright
 
-**Built** — `apps/web/e2e/composer.spec.ts`, 8 tests, real Chromium. jsdom is
+**Built** — `apps/web/e2e/`, **35 tests**, real Chromium. jsdom is
 not a browser: it synthesizes `beforeinput` rather than deriving it from real
 key events, and its Selection implementation is an approximation. Everything
 here is a claim only a genuine input pipeline can check.
@@ -187,6 +187,19 @@ A flaky test is worse than a missing one: it trains everyone to re-run the suite
 No coverage-percentage target and no CI threshold, for the reasons in §9. It is
 used to answer "where have we not looked," never "how correct are we."
 
+Current, as of Milestone 13 — **471 unit tests, 35 browser tests**:
+
+| | Stmts | Branch |
+| --- | --- | --- |
+| All files | 90.7% | 89.5% |
+| `dom/editor.ts` | 82.1% | **78.0%** |
+| `media/manager.ts` | 93.5% | **60.4%** |
+
+The two called out are the honest gaps, and both are named rather than averaged
+away. `editor.ts` is missing IME/composition — the largest correctness risk in
+the repo. `manager.ts` covers the happy path and the interrupt/resume path well;
+the exotic error combinations are thin.
+
 `pnpm test:coverage` reports it. Excluded: test files, the test-only generators
 in `testing/`, and the two pure `export *` barrels
 (`packages/{core,dom}/src/index.ts`). Nothing else — the contracts-only packages
@@ -208,8 +221,9 @@ pnpm test:coverage     the above, with a coverage report
 pnpm run typecheck     project references build
 pnpm run check:boundaries   dependency-direction enforcement
 pnpm run lint
-pnpm e2e               Playwright, real Chromium
-pnpm bench             benchmark harness → bench/results/
+pnpm e2e               Playwright, real Chromium (35 tests)
+pnpm e2e:demo          just the 90-second demo, start to finish
+pnpm bench             NOT BUILT — exits 1, pointing at Milestone 8
 pnpm run verify        boundaries + typecheck + lint + test (CI entry point)
                        does NOT run e2e or bench
 ```

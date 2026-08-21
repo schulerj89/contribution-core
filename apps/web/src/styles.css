@@ -649,3 +649,46 @@ code {
   font-size: 14px;
   opacity: 0.8;
 }
+
+/* --- Publish ------------------------------------------------------------- */
+
+.publish {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line, #2a2a2a);
+  border-radius: 8px;
+}
+
+.publish__button {
+  font: inherit;
+  font-weight: 600;
+  padding: 6px 16px;
+  border-radius: 6px;
+  border: 1px solid #4f8cff;
+  background: #4f8cff;
+  color: #08101f;
+  cursor: pointer;
+}
+
+.publish__button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  background: transparent;
+  color: inherit;
+}
+
+.publish__reason {
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+.publish--done {
+  border-color: #4ade80;
+  color: #4ade80;
+}
+
+.publish__tick {
+  font-size: 16px;
+}

@@ -47,6 +47,7 @@ import { useEditorSlice, useRenderCount } from './useEditor.js';
 import { SyncPanel } from './SyncPanel.js';
 import { CommunityPanel } from './CommunityPanel.js';
 import { MediaPanel } from './MediaPanel.js';
+import { Publish } from './Publish.js';
 
 /**
  * The React ↔ editor seam.
@@ -555,6 +556,19 @@ export function Composer() {
         fieldValues={fieldValues}
         onFieldChange={(kind, value) => setFieldValues((prev) => ({ ...prev, [kind]: value }))}
       />
+      <Publish
+        selected={wiring?.recommendations.getState().selected ?? null}
+        violations={violations}
+        pendingOps={wiring?.sync.pending().length ?? 0}
+        onPublish={async () => {
+          if (!wiring) return;
+          // Genuinely waits. Publishing is the one place where blocking on the
+          // network is right: the contribution is not real until it is
+          // durable. Everywhere else in this prototype it would be a bug.
+          wiring.store.flush('explicit');
+          await waitFor(() => wiring.sync.pending().length === 0, 5000);
+        }}
+      />
       <MetricsPanel collector={wiring?.collector ?? null} editor={wiring?.editor ?? null} />
     </>
   );
@@ -661,4 +675,24 @@ function Stats({
       {unsaved > 0 ? ` · ${unsaved} unsaved` : ' · saved'}
     </p>
   );
+}
+
+
+/**
+ * Polls a condition to a deadline.
+ *
+ * Resolves rather than rejects on timeout: a publish that cannot confirm the
+ * queue drained still published the operations it had, and reporting failure
+ * would be a lie in the other direction. The mock server is in-page, so this
+ * only matters when sync is deliberately offline.
+ */
+function waitFor(predicate: () => boolean, timeoutMs: number): Promise<void> {
+  return new Promise((resolve) => {
+    const deadline = Date.now() + timeoutMs;
+    const tick = () => {
+      if (predicate() || Date.now() > deadline) resolve();
+      else window.setTimeout(tick, 50);
+    };
+    tick();
+  });
 }
