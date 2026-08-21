@@ -30,7 +30,12 @@ const ALLOWED = {
   '@contribution/media': ['@contribution/core'],
   '@contribution/community': ['@contribution/core'],
   '@contribution/perf': ['@contribution/core'],
+  // Framework bindings sit one tier ABOVE the adapters: they wrap `dom`'s
+  // editor for React the way `web` does for the app. React itself is a peer
+  // dependency, so nothing below this line ever sees it.
+  '@contribution/react': ['@contribution/core', '@contribution/dom'],
   '@contribution/web': [
+    '@contribution/react',
     '@contribution/core',
     '@contribution/dom',
     '@contribution/persistence',

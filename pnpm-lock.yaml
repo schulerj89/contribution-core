@@ -59,6 +59,9 @@ importers:
       '@contribution/persistence':
         specifier: workspace:*
         version: link:../../packages/persistence
+      '@contribution/react':
+        specifier: workspace:*
+        version: link:../../packages/react
       '@contribution/sync':
         specifier: workspace:*
         version: link:../../packages/sync
@@ -141,6 +144,25 @@ importers:
       fast-check:
         specifier: ^3.23.2
         version: 3.23.2
+
+  packages/react:
+    dependencies:
+      '@contribution/core':
+        specifier: workspace:*
+        version: link:../core
+      '@contribution/dom':
+        specifier: workspace:*
+        version: link:../dom
+    devDependencies:
+      '@types/react':
+        specifier: ^18.3.17
+        version: 18.3.31
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+      react-dom:
+        specifier: ^18.3.1
+        version: 18.3.1(react@18.3.1)
 
   packages/sync:
     dependencies:

@@ -43,7 +43,7 @@ function sameViolations(a: readonly PolicyViolation[], b: readonly PolicyViolati
     );
   });
 }
-import { useEditorSlice, useRenderCount } from './useEditor.js';
+import { useEditorSlice, useRenderCount } from '@contribution/react';
 import { SyncPanel } from './SyncPanel.js';
 import { CommunityPanel } from './CommunityPanel.js';
 import { MediaPanel } from './MediaPanel.js';

@@ -21,7 +21,8 @@
     "@contribution/persistence": "workspace:*",
     "@contribution/sync": "workspace:*",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "@contribution/react": "workspace:*"
   },
   "devDependencies": {
     "@playwright/test": "^1.49.1",
