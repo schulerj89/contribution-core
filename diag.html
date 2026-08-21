@@ -96,6 +96,19 @@
           <div class="timing" id="t-nosel"></div>
         </div>
 
+        <div class="case">
+          <h3>D — The browser types; we read it back afterwards.</h3>
+          <p>
+            Nothing prevented and no selection touched. The browser inserts and deletes natively, and
+            we reconcile our model from the DOM on <code>input</code> — the machinery that already
+            fixes autocorrect. This is the candidate fix for iOS. It should feel exactly like box A,
+            because it <i>is</i> box A plus a read. The counter shows what we read back.
+          </p>
+          <div class="box" contenteditable="true" id="observed"></div>
+          <div class="timing" id="t-observed"></div>
+          <p class="env" id="model" style="margin-top: 6px"></p>
+        </div>
+
         <div class="row">
           <label class="toggle"><input type="checkbox" id="logging" checked /> record events</label>
           <button class="button" id="clear">Clear</button>
@@ -130,7 +143,7 @@
       }
 
       /** Per-box timing of OUR handler only, not the browser's own work. */
-      const timings = { plain: [], owned: [], nosel: [] };
+      const timings = { plain: [], owned: [], nosel: [], observed: [] };
       function report(name) {
         const values = timings[name];
         if (values.length === 0) return;
@@ -222,6 +235,44 @@
             }
           });
         }
+      }
+
+      // D: observe only. `reconcile` mirrors what the editor's reconcileFromDom
+      // does — narrow the change to a prefix/suffix diff and record it — without
+      // ever preventing default or writing to the DOM.
+      let model = '';
+      function reconcile(node) {
+        const dom = node.textContent ?? '';
+        if (dom === model) return;
+        let prefix = 0;
+        const max = Math.min(dom.length, model.length);
+        while (prefix < max && dom[prefix] === model[prefix]) prefix += 1;
+        let suffix = 0;
+        while (
+          suffix < max - prefix &&
+          dom[dom.length - 1 - suffix] === model[model.length - 1 - suffix]
+        ) {
+          suffix += 1;
+        }
+        const removed = model.length - prefix - suffix;
+        const inserted = dom.slice(prefix, dom.length - suffix);
+        model = dom;
+        document.getElementById('model').textContent =
+          `model ${JSON.stringify(model)}
+last change: +${JSON.stringify(inserted)} -${removed} at ${prefix}`;
+      }
+
+      const observed = document.getElementById('observed');
+      for (const type of EVENTS) {
+        observed.addEventListener(type, (event) => {
+          const started = performance.now();
+          record('obs', event);
+          if (event.type === 'input') reconcile(observed);
+          if (event.type === 'beforeinput' || event.type === 'input') {
+            timings.observed.push(performance.now() - started);
+            report('observed');
+          }
+        });
       }
 
       watch('plain', 'plain', { own: false });
