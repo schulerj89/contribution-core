@@ -27,3 +27,41 @@ test('mobile-space', async ({ page }) => {
     document.documentElement.scrollWidth > document.documentElement.clientWidth);
   expect(overflow, 'the page scrolls sideways on a phone').toBe(false);
 });
+
+/**
+ * Real IME composition, driven through CDP.
+ *
+ * `Input.imeSetComposition` makes Chromium run its genuine composition
+ * machinery — it fires the real events AND mutates the DOM itself, which is
+ * the part a hand-written probe cannot fake and the part the bug lived in.
+ * This is as close to a phone keyboard as an automated test gets.
+ */
+test('composed text lands correctly (real IME)', async ({ page, context }) => {
+  await page.goto('./');
+  await page.locator('.composer').waitFor();
+  await page.tap('[data-block-id="b0"]');
+  await page.keyboard.press('End');
+
+  const cdp = await context.newCDPSession(page);
+  const before = await page.locator('[data-block-id="b0"]').innerText();
+
+  // Compose " kayak" the way a soft keyboard does: progressive composition,
+  // then a commit.
+  for (const partial of [' k', ' ka', ' kay', ' kaya', ' kayak']) {
+    await cdp.send('Input.imeSetComposition', {
+      text: partial,
+      selectionStart: partial.length,
+      selectionEnd: partial.length,
+    });
+  }
+  await cdp.send('Input.insertText', { text: ' kayak' });
+  await page.waitForTimeout(300);
+
+  const after = await page.locator('[data-block-id="b0"]').innerText();
+  expect(after, `composition mangled the text: ${JSON.stringify(after)}`).toBe(`${before} kayak`);
+
+  // And the model agrees with the screen — a divergence here is the failure
+  // that shows up later as text vanishing on the next keystroke.
+  await page.keyboard.type('!');
+  await expect(page.locator('[data-block-id="b0"]')).toHaveText(`${before} kayak!`);
+});

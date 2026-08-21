@@ -65,10 +65,16 @@ Writes are batched, so an abrupt close can lose up to the last 500ms or 64
 operations: a bound that is stated, tested, and shown in the UI as an unsaved
 count.
 
-Two further gaps worth knowing about, both real and both currently untested:
-**IME composition** (anyone typing Chinese, Japanese, or Korean) and
-**word-delete** (Ctrl+Backspace), which is handed back to the browser and so
-falls outside the operation log.
+**Composition** — the path every keystroke takes on a phone keyboard with
+predictive text on — is now tested, including through Chromium's real IME via
+CDP. It was badly broken until that test existed: composed text was silently
+dropped, inserted at the wrong offset, or threw `Offset out of bound`. What is
+still untested is **multi-candidate IME** (selecting among Chinese, Japanese or
+Korean candidates) and **real devices**, where autocorrect and swipe input take
+paths no emulator reproduces.
+
+One further gap: **word-delete** (Ctrl+Backspace) is handed back to the browser
+and so falls outside the operation log.
 
 ```bash
 pnpm install && pnpm dev     # http://localhost:5173 — type in the composer
@@ -128,7 +134,7 @@ peer package imports a peer, or if `core` references a platform global.
 pnpm install
 pnpm run verify     # boundaries + typecheck + lint + tests
 pnpm dev            # http://localhost:5173
-pnpm e2e            # 36 browser tests, real Chromium
+pnpm e2e            # 37 browser tests, real Chromium
 pnpm e2e:demo       # the 90-second demo, start to finish
 pnpm bench          # deterministic latency scenarios
 pnpm pages:build    # landing page + app → dist-pages/

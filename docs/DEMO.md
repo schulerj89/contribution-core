@@ -10,7 +10,7 @@ order. "The demo works" is a test result, not a rehearsal that went well once:
 
 ```bash
 pnpm e2e:demo     # just the demo
-pnpm e2e          # all 36 browser tests
+pnpm e2e          # all 37 browser tests
 ```
 
 If a claim here stops being true, that test goes red. That is the point of it.
@@ -115,10 +115,11 @@ The honest answer, in order:
    what would let a regression fail a PR.
 2. **Milestone 9 — large-document stress.** The `O(blocks)` structural copy is
    free at demo sizes. Where it stops being free is measured, not guessed.
-3. **IME / composition.** Genuinely untested. `editor.ts` is the weakest file
-   in the repo at **78% branch coverage**, and composition is most of the gap.
-   This would block shipping to any market that types with an IME, and is the
-   largest correctness risk here.
+3. **Multi-candidate IME and real devices.** Basic composition is now tested —
+   including through Chromium's real IME — after it turned out to be badly
+   broken on phones. What remains untested is candidate selection for Chinese,
+   Japanese and Korean, and behaviour on actual hardware, where autocorrect and
+   swipe input take paths no emulator reproduces.
 4. **Upload error paths.** `manager.ts` is at **60% branch coverage** — the
    happy path and the interrupt/resume path are well covered, the more exotic
    error combinations are not.
@@ -175,7 +176,7 @@ node scripts/serve-pages.mjs &
 cd apps/web && E2E_BASE_URL="http://localhost:4173/contribution-core/app/" npx playwright test
 ```
 
-All 36 tests pass against the production bundle at the subpath, including the
+All 37 tests pass against the production bundle at the subpath, including the
 Worker-hashed resumable upload and the full 90-second demo.
 
 **Deployment is a manual branch push, not a workflow.** This repository's token

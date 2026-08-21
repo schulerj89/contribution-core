@@ -120,6 +120,8 @@ export class ContributionEditor {
   private selection: Selection | null = null;
   private snapshot: EditorSnapshot;
   private composing = false;
+  /** Where composition began, in MODEL coordinates. See handleCompositionStart. */
+  private compositionAnchor: Selection | null = null;
   private disposed = false;
   /** Set by `commit` when measuring; read back by `runOperations`. */
   private lastPatchMs = 0;
@@ -502,21 +504,31 @@ export class ContributionEditor {
     // We lose per-keystroke operation granularity until compositionend, which
     // is the accepted cost in docs/TRADEOFFS.md §2.
     this.composing = true;
+
+    // Captured HERE, before the browser writes anything. By `compositionend`
+    // the DOM contains the composed text and the caret sits after it, so a
+    // selection read then is an offset into a document we do not have — it
+    // counts characters the model has never seen.
+    this.compositionAnchor = this.readSelectionNow();
   };
 
   private handleCompositionEnd = (event: Event): void => {
     this.composing = false;
     const data = (event as CompositionEvent).data;
+    const anchor = this.compositionAnchor ?? this.defaultSelection();
+    this.compositionAnchor = null;
 
     // The browser has already written the composed text into the DOM. Reset the
     // DOM from our model, then apply the composition as one operation, so the
     // model stays the single source of truth.
-    const selection = this.readSelectionNow();
     mount(this.host, this.doc);
-    if (selection) writeSelection(this.host, selection.anchor, selection.focus);
+    if (anchor) {
+      this.selection = anchor;
+      writeSelection(this.host, anchor.anchor, anchor.focus);
+    }
 
-    if (data && selection) {
-      const ops = toOperations(this.doc, selection, { kind: 'insertText', text: data }, this.ids);
+    if (data && anchor) {
+      const ops = toOperations(this.doc, anchor, { kind: 'insertText', text: data }, this.ids);
       if (ops) this.runOperations(ops);
     }
   };

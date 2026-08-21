@@ -442,3 +442,63 @@ describe('snapshot', () => {
     expect(editor.getSnapshot().selectionMarks).toEqual([]);
   });
 });
+
+/**
+ * Composition — the path EVERY keystroke takes on a phone.
+ *
+ * Android and iOS keyboards compose even for plain Latin text when predictive
+ * text is on, so `beforeinput`/`insertText` is the desktop path and this is the
+ * mobile one. The distinguishing detail, and the one a synthetic probe omits:
+ * the browser MUTATES THE DOM ITSELF during composition. Any test that fires
+ * composition events without also writing the text into the DOM tests nothing,
+ * because the bug lives in the gap between the mutated DOM and the model.
+ */
+describe('composition (mobile soft keyboards)', () => {
+  /** Composes `text`, mutating the DOM the way a real browser does. */
+  function compose(blockId: string, at: number, text: string): void {
+    caretAt(blockId, at);
+    host.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+
+    // The browser writes the composed text in and moves the caret after it.
+    const element = host.querySelector(`[data-block-id="${blockId}"]`) as HTMLElement;
+    const node = element.firstChild as Text;
+    node.insertData(at, text);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    const range = document.createRange();
+    range.setStart(node, at + text.length);
+    range.collapse(true);
+    selection.addRange(range);
+
+    host.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: text }));
+  }
+
+  it('composed text lands once, at the right place', () => {
+    setup('hello');
+    compose('p1', 5, ' there');
+
+    expect(documentText(editor.getDocument())).toBe('hello there');
+    expect(host.textContent, 'the DOM and the model disagree').toBe('hello there');
+  });
+
+  it('composing mid-block inserts at the caret, not at the end', () => {
+    setup('hello world');
+    compose('p1', 5, ' big');
+    expect(documentText(editor.getDocument())).toBe('hello big world');
+  });
+
+  it('composing twice in a row does not duplicate or drop text', () => {
+    setup('a');
+    compose('p1', 1, 'bc');
+    compose('p1', 3, 'de');
+    expect(documentText(editor.getDocument())).toBe('abcde');
+  });
+
+  it('an empty composition leaves the document unchanged', () => {
+    setup('hello');
+    caretAt('p1', 5);
+    host.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+    host.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '' }));
+    expect(documentText(editor.getDocument())).toBe('hello');
+  });
+});
