@@ -744,6 +744,9 @@ code {
 
 @media (max-width: 640px) {
   .shell { padding: 24px 12px 40px; }
+  /* iOS Safari zooms the page when an editable field is focused with a font
+     smaller than 16px, which then leaves the caret off-screen. */
+  .composer { font-size: 16px; }
   .panel { padding: 14px 12px; margin-top: 16px; }
   /* Roughly four lines. Enough to see what you are writing, small enough that
      the draft, the keyboard and the panel below it coexist. */

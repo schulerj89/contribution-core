@@ -47,6 +47,21 @@ granularity and our own latency measurement.
 rendering) gives total control and destroys accessibility, native selection
 gestures, and mobile text interaction. Worse tradeoff.
 
+**What actually broke, on a real iPhone.** Not composition — iOS Safari sends
+plain `insertText` with `isComposing=false` for ordinary typing. It was
+**autocorrect**: Safari fires `insertReplacementText` with **null data**, which
+carries no text we can model, so `intentFromInputEvent` correctly declines it and
+lets the browser apply it. The contract for that path says "resync afterwards"
+— and the resync was never implemented. The model kept the typo, and the next
+keystroke patched the correction off the screen. Users saw text appear and then
+vanish.
+
+The lesson is narrower than "contenteditable is hard": **the declined-input path
+is not an edge case.** On a phone it runs every time the keyboard fixes a word,
+and a comment promising a resync is not a resync. It is now an `input` listener
+that reconciles the model from the DOM, with the diff narrowed to the changed
+range so marks outside it survive.
+
 **Revisit:** if IME users are a meaningful segment — then a library (see 1).
 
 ---

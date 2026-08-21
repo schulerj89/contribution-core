@@ -502,3 +502,88 @@ describe('composition (mobile soft keyboards)', () => {
     expect(documentText(editor.getDocument())).toBe('hello');
   });
 });
+
+/**
+ * iOS autocorrect — reconstructed from a real iPhone event log.
+ *
+ * Safari fires `insertReplacementText` with **null data** when it fixes a typo:
+ *
+ *   046 beforeinput inputType=insertReplacementText isComposing=false
+ *   047 input       inputType=insertReplacementText isComposing=false
+ *
+ * We cannot model that (there is no text in the event), so we decline it and
+ * the browser applies it — which is correct, and is what `intentFromInputEvent`
+ * documents. The bug was that nothing reconciled afterwards, so the model kept
+ * the typo, and the next keystroke patched the correction off the screen.
+ */
+describe('resync after an input we did not take', () => {
+  /** The browser edits the DOM itself, then tells us it happened. */
+  function browserEdits(blockId: string, mutate: (element: HTMLElement) => void): void {
+    const element = host.querySelector(`[data-block-id="${blockId}"]`) as HTMLElement;
+    // Declined: null data, so no intent, so no preventDefault.
+    host.dispatchEvent(
+      new InputEvent('beforeinput', {
+        inputType: 'insertReplacementText',
+        data: null,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    mutate(element);
+    host.dispatchEvent(new InputEvent('input', { inputType: 'insertReplacementText', bubbles: true }));
+  }
+
+  it('adopts an autocorrection instead of reverting it', () => {
+    setup('wormimg');
+    browserEdits('p1', (element) => {
+      (element.firstChild as Text).replaceData(0, 7, 'working');
+    });
+
+    expect(documentText(editor.getDocument()), 'the model kept the typo').toBe('working');
+
+    // The failure users actually saw: the NEXT keystroke re-rendered from a
+    // stale model and wiped the correction.
+    caretAt('p1', 7);
+    typeCharacter('!');
+    expect(host.textContent, 'the correction vanished on the next keystroke').toBe('working!');
+    expect(documentText(editor.getDocument())).toBe('working!');
+  });
+
+  it('keeps marks outside the corrected range', () => {
+    // Reconciling by rewriting the whole block would discard every mark in it.
+    makeEditor([
+      {
+        id: bid('p1'),
+        type: 'paragraph',
+        spans: [
+          { text: 'bold', marks: [{ type: 'bold' }] },
+          { text: ' teh', marks: [] },
+        ],
+      },
+    ]);
+
+    browserEdits('p1', (element) => {
+      const last = element.lastChild as Text;
+      last.replaceData(0, 4, ' the');
+    });
+
+    expect(documentText(editor.getDocument())).toBe('bold the');
+    expect(host.querySelector('strong')?.textContent, 'the bold run was lost').toBe('bold');
+  });
+
+  it('a declined input that changed nothing produces no operation', () => {
+    setup('hello');
+    const before = editor.getDocument().version;
+    browserEdits('p1', () => {});
+    expect(editor.getDocument().version, 'reconciliation invented an edit').toBe(before);
+  });
+
+  it('does not reconcile after an input we DID take', () => {
+    // Ordinary typing must not pay for this path at all.
+    setup('hello');
+    caretAt('p1', 5);
+    typeCharacter('!');
+    host.dispatchEvent(new InputEvent('input', { inputType: 'insertText', bubbles: true }));
+    expect(documentText(editor.getDocument())).toBe('hello!');
+  });
+});

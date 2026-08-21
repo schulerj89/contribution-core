@@ -27,6 +27,7 @@ import {
   recordOperation,
   undo as undoHistory,
   blockLength,
+  blockText,
   isTextBlock,
 } from '@contribution/core';
 import type { HistoryState } from '@contribution/core';
@@ -120,6 +121,8 @@ export class ContributionEditor {
   private selection: Selection | null = null;
   private snapshot: EditorSnapshot;
   private composing = false;
+  /** Set when we declined a beforeinput, so `input` knows to reconcile. */
+  private pendingResync = false;
   /** Where composition began, in MODEL coordinates. See handleCompositionStart. */
   private compositionAnchor: Selection | null = null;
   private disposed = false;
@@ -150,6 +153,7 @@ export class ContributionEditor {
 
     // Non-passive: we call preventDefault on essentially every input.
     this.host.addEventListener('beforeinput', this.handleBeforeInput, { passive: false });
+    this.host.addEventListener('input', this.handleInput);
     this.host.addEventListener('keydown', this.handleKeyDown);
     this.host.addEventListener('compositionstart', this.handleCompositionStart);
     this.host.addEventListener('compositionend', this.handleCompositionEnd);
@@ -329,6 +333,7 @@ export class ContributionEditor {
     if (this.disposed) return;
     this.disposed = true;
     this.host.removeEventListener('beforeinput', this.handleBeforeInput);
+    this.host.removeEventListener('input', this.handleInput);
     this.host.removeEventListener('keydown', this.handleKeyDown);
     this.host.removeEventListener('compositionstart', this.handleCompositionStart);
     this.host.removeEventListener('compositionend', this.handleCompositionEnd);
@@ -345,7 +350,13 @@ export class ContributionEditor {
     if (this.composing) return; // the browser owns the DOM mid-composition
     const inputEvent = event as InputEvent;
     const intent = intentFromInputEvent(inputEvent);
-    if (!intent) return; // unhandled: let the browser have it, then resync
+    if (!intent) {
+      // Unhandled: let the browser apply it, and reconcile on `input`.
+      // iOS autocorrect arrives as `insertReplacementText` with NULL data, so
+      // this branch is not exotic — it fires whenever a phone fixes a typo.
+      this.pendingResync = true;
+      return;
+    }
 
     const selection = this.readSelectionNow() ?? this.defaultSelection();
     if (!selection) return;
@@ -498,6 +509,75 @@ export class ContributionEditor {
     this.snapshot = this.buildSnapshot();
     this.scheduler.schedule(() => this.notify());
   };
+
+  /**
+   * Reconcile after an input we deliberately did not take.
+   *
+   * `intentFromInputEvent` returns null for anything we cannot model, and the
+   * contract there is explicit: do NOT preventDefault, let the browser apply
+   * it, resync afterwards. The resync half was never implemented, so the model
+   * silently diverged from the DOM and the NEXT keystroke patched the browser's
+   * work away — which on iOS is every autocorrection, because
+   * `insertReplacementText` carries null data and is therefore always declined.
+   */
+  private handleInput = (): void => {
+    if (!this.pendingResync) return;
+    this.pendingResync = false;
+    if (this.composing) return; // compositionend does its own reconciliation
+    this.reconcileFromDom();
+  };
+
+  /**
+   * Bring the model in line with a DOM the browser edited.
+   *
+   * Text-level only, which covers everything that reaches this path in
+   * practice: autocorrect, dictation and spelling replacement all rewrite text
+   * inside one block. A structural change is not something we can invert, so it
+   * falls back to re-rendering from the model — losing the browser's edit, but
+   * never leaving the two disagreeing.
+   */
+  private reconcileFromDom(): void {
+    const ops: Operation[] = [];
+
+    for (const block of this.doc.blocks) {
+      if (!isTextBlock(block)) continue;
+      const element = this.host.querySelector(`[data-block-id="${block.id}"]`);
+      if (!element) {
+        // The browser added or removed a block. Out of scope to invert.
+        mount(this.host, this.doc);
+        return;
+      }
+
+      const domText = element.textContent ?? '';
+      const modelText = blockText(block);
+      if (domText === modelText) continue;
+
+      // Narrow to what actually changed, so an autocorrected word produces one
+      // small replacement rather than rewriting the paragraph — which would
+      // discard every mark in it.
+      let prefix = 0;
+      const max = Math.min(domText.length, modelText.length);
+      while (prefix < max && domText[prefix] === modelText[prefix]) prefix += 1;
+
+      let suffix = 0;
+      while (
+        suffix < max - prefix &&
+        domText[domText.length - 1 - suffix] === modelText[modelText.length - 1 - suffix]
+      ) {
+        suffix += 1;
+      }
+
+      const removed = modelText.length - prefix - suffix;
+      const inserted = domText.slice(prefix, domText.length - suffix);
+
+      if (removed > 0) ops.push({ type: 'DeleteText', blockId: block.id, offset: prefix, length: removed });
+      if (inserted) ops.push({ type: 'InsertText', blockId: block.id, offset: prefix, text: inserted });
+    }
+
+    // `runOperations` patches the DOM from the model afterwards, which also
+    // normalizes whatever shape the browser happened to leave behind.
+    if (ops.length > 0) this.runOperations(ops);
+  }
 
   private handleCompositionStart = (): void => {
     // Hand the DOM back to the browser: IME needs to mutate it mid-word.

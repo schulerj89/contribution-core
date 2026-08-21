@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mobile input diagnostic</title>
+    <link rel="stylesheet" href="./styles.css" />
+    <style>
+      /* Self-contained on purpose: this page must not depend on anything the
+         editor does, or it cannot be used to tell them apart. */
+      .box {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 12px 14px;
+        min-height: 88px;
+        background: #0b0d12;
+        font-size: 17px; /* >=16px, or iOS zooms on focus */
+        line-height: 1.5;
+        outline: none;
+      }
+      .box:focus { border-color: var(--accent); }
+      .case { margin: 0 0 28px; }
+      .case h3 { margin: 0 0 6px; font-size: 15px; }
+      .case p { margin: 0 0 10px; font-size: 13.5px; }
+      #log {
+        font-family: var(--mono);
+        font-size: 11.5px;
+        line-height: 1.5;
+        white-space: pre-wrap;
+        word-break: break-all;
+        background: var(--bg-raised);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 12px;
+        max-height: 40vh;
+        overflow-y: auto;
+        color: var(--text);
+      }
+      .env { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+      .row { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0 24px; }
+    </style>
+  </head>
+  <body>
+    <nav class="topbar">
+      <div class="wrap"><a class="brand" href="./">Contribution&nbsp;Core</a><a href="./app/">Demo</a></div>
+    </nav>
+
+    <main class="doc">
+      <div class="wrap">
+        <h1 style="font-size: 26px">Mobile input diagnostic</h1>
+        <p style="max-width: 46em">
+          Three text boxes. Tap each one, type <b>hey</b>, then read the log at the bottom. The point
+          is to find out <i>where</i> typing stops working — the browser, the event handling, or our
+          editor — because that is three different bugs and they are not distinguishable from
+          “it doesn’t type”.
+        </p>
+
+        <div class="case">
+          <h3>1 — Plain <code>contenteditable</code>. Nothing listening.</h3>
+          <p>If text does not appear here, the problem is below our code entirely.</p>
+          <div class="box" contenteditable="true" id="plain"></div>
+        </div>
+
+        <div class="case">
+          <h3>2 — Listening, but never calling <code>preventDefault()</code>.</h3>
+          <p>The browser still owns the text. This tells us whether events reach us at all.</p>
+          <div class="box" contenteditable="true" id="listen"></div>
+        </div>
+
+        <div class="case">
+          <h3>3 — <code>preventDefault()</code> on every input, like the real editor.</h3>
+          <p>
+            Text is written back by script, exactly as the editor does it. If 1 and 2 work and this
+            one does not, the problem is that this browser will not let us own the input.
+          </p>
+          <div class="box" contenteditable="true" id="owned"></div>
+        </div>
+
+        <div class="row">
+          <button class="button" id="clear">Clear log</button>
+          <button class="button button--primary" id="copy">Copy log</button>
+        </div>
+
+        <p class="env" id="env"></p>
+        <div id="log">events will appear here…</div>
+      </div>
+    </main>
+
+    <script>
+      const log = document.getElementById('log');
+      const lines = [];
+      let seq = 0;
+
+      function record(where, event) {
+        seq += 1;
+        const parts = [String(seq).padStart(3, '0'), where.padEnd(6), event.type];
+        if ('inputType' in event && event.inputType) parts.push(`inputType=${event.inputType}`);
+        if ('data' in event && event.data !== null && event.data !== undefined) {
+          parts.push(`data=${JSON.stringify(event.data)}`);
+        }
+        if ('isComposing' in event) parts.push(`isComposing=${event.isComposing}`);
+        if (event.type === 'keydown') parts.push(`key=${JSON.stringify(event.key)} code=${event.keyCode}`);
+        lines.push(parts.join(' '));
+        // Newest last, scrolled into view: on a phone the log is the point.
+        log.textContent = lines.join('\n');
+        log.scrollTop = log.scrollHeight;
+      }
+
+      const EVENTS = ['keydown', 'beforeinput', 'input', 'compositionstart', 'compositionupdate', 'compositionend'];
+
+      function watch(id, label, options) {
+        const node = document.getElementById(id);
+        for (const type of EVENTS) {
+          node.addEventListener(type, (event) => {
+            record(label, event);
+            if (!options.own) return;
+            // Case 3 only: take ownership the way the editor does.
+            if (event.type !== 'beforeinput') return;
+            if (event.isComposing) return; // never fight an active composition
+            if (event.inputType === 'insertText' && typeof event.data === 'string') {
+              event.preventDefault();
+              node.textContent = (node.textContent ?? '') + event.data;
+              const range = document.createRange();
+              const text = node.firstChild ?? node;
+              range.setStart(text, (text.textContent ?? '').length);
+              range.collapse(true);
+              const sel = getSelection();
+              sel.removeAllRanges();
+              sel.addRange(range);
+            } else if (event.inputType === 'deleteContentBackward') {
+              event.preventDefault();
+              node.textContent = (node.textContent ?? '').slice(0, -1);
+            }
+          });
+        }
+      }
+
+      watch('plain', 'plain', { own: false });
+      watch('listen', 'listen', { own: false });
+      watch('owned', 'owned', { own: true });
+
+      document.getElementById('env').textContent =
+        `UA ${navigator.userAgent}\nviewport ${innerWidth}x${innerHeight} dpr ${devicePixelRatio}`;
+
+      document.getElementById('clear').addEventListener('click', () => {
+        lines.length = 0;
+        seq = 0;
+        log.textContent = 'cleared';
+      });
+
+      document.getElementById('copy').addEventListener('click', async () => {
+        const text = `${document.getElementById('env').textContent}\n\n${lines.join('\n')}`;
+        try {
+          await navigator.clipboard.writeText(text);
+          document.getElementById('copy').textContent = 'Copied';
+        } catch {
+          document.getElementById('copy').textContent = 'Select the log and copy manually';
+        }
+      });
+    </script>
+  </body>
+</html>
