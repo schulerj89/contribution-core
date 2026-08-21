@@ -1,16 +1,20 @@
 # Contribution Core — Architecture Plan
 
-> Status: **Milestone 7 of 13.** Built: the pure core (§4), the browser editor
-> and hot path (§2), the measurement (§10), draft persistence and the offline
-> sync queue (§5), and the boundary enforcement (§1). Not built: media (§7),
-> community (§6), publish — and the sync backend is a mock in the page, with no
-> initial-document negotiation.
+> Status: **Milestone 12 of 14.** Built: the pure core (§4), the browser editor
+> and hot path (§2), the measurement and benchmark harness (§10), draft
+> persistence and the offline sync queue (§5), media (§7), community and policy
+> (§6), publish, React bindings, and the boundary enforcement (§1). Remaining:
+> large-document stress (9) and the Failure Lab consolidation (12).
 >
-> Latency has now been measured; the results and their caveats are in
-> [PERFORMANCE.md](./PERFORMANCE.md). Measuring also showed the original §10
-> targets to be a specification error, and they have been replaced. Everything
-> still described in the future tense is not built, and no number appears in
-> this repo that was not produced by a run.
+> **The sync backend is a mock in the page**, with no initial-document
+> negotiation, and there is no real server anywhere.
+>
+> Three claims in this document were tested and turned out false; each is
+> corrected in place rather than deleted, with what actually happened recorded
+> next to it — the 4ms P50 target (§10), "adding a format touches two files"
+> (TRADEOFFS §17), and total ownership of the DOM mutation (§2, and the
+> hot-path shapes below). Everything still described in the future tense is not
+> built, and no number appears in this repo that was not produced by a run.
 
 ---
 
@@ -64,6 +68,7 @@ packages/
   sync                    @contribution/sync        queue, replay, mock transport
   media                   @contribution/media       resumable chunked upload FSM
   community               @contribution/community   intent → candidates, policy
+  react                   @contribution/react       React bindings (peer dep)
   perf                    @contribution/perf        instrumentation + benchmarks
 ```
 
@@ -73,6 +78,11 @@ packages/
                         ┌──────────────────┐
                         │   apps/web       │  React. May import everything.
                         └────────┬─────────┘
+                                 ▼
+                        ┌──────────────────┐
+                        │     react        │  Bindings. May import core + dom.
+                        └────────┬─────────┘  React itself is a PEER dep, so
+                                 │             nothing below ever sees it.
              ┌────────────┬──────┴───┬────────────┬───────────┐
              ▼            ▼          ▼            ▼           ▼
            dom      persistence    sync        media      community

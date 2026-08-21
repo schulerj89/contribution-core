@@ -193,14 +193,16 @@ Current — **531 unit tests, 42 browser tests**:
 
 | | Stmts | Branch |
 | --- | --- | --- |
-| All files | 90.7% | 89.5% |
-| `dom/editor.ts` | 82.1% | **78.0%** |
+| All files | 90.6% | 89.6% |
+| `dom/editor.ts` | 87.5% | **75.9%** |
 | `media/manager.ts` | 93.5% | **60.4%** |
 
 The two called out are the honest gaps, and both are named rather than averaged
-away. `editor.ts` is missing IME/composition — the largest correctness risk in
-the repo. `manager.ts` covers the happy path and the interrupt/resume path well;
-the exotic error combinations are thin.
+away. `editor.ts` gained composition, reconciliation and delegation tests since
+that number was first recorded and its statement coverage rose accordingly;
+branch coverage fell, because the new code added branches faster than the tests
+covered them. `manager.ts` covers the happy path and interrupt/resume well; the
+exotic error combinations are thin.
 
 `pnpm test:coverage` reports it. Excluded: test files, the test-only generators
 in `testing/`, and the two pure `export *` barrels
@@ -211,6 +213,8 @@ which is what an earlier version of the config did.
 Where the effort goes:
 
 - `core` — near-total, it is the specification.
+- `react` — the claim the package exists for, asserted in both directions: a
+  slice that did not change must not re-render, and a slice that did must.
 - state machines (`sync`, `media`) — every transition, including invalid ones.
 - adapters (`dom`, `persistence`) — integration-tested via Playwright, where
   their real dependencies exist; unit-mocking IndexedDB mostly tests the mock.

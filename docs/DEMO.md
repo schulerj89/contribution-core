@@ -114,20 +114,19 @@ that empty draft is durable, not when the write was merely started.
 
 The honest answer, in order:
 
-1. **Milestone 8 — the benchmark harness.** `pnpm bench` is not built. The
-   latency numbers in [PERFORMANCE.md](./PERFORMANCE.md) are real measurements,
-   but they are not yet repeatable in CI against a committed baseline, which is
-   what would let a regression fail a PR.
+1. **A real device lab.** Four rounds of mobile bugs were found by one person
+   with one iPhone sending event logs. Every automated check passed while the
+   editor was unusable, because emulation has no soft keyboard. This is the
+   biggest gap between what the suite asserts and what users experience.
 2. **Milestone 9 — large-document stress.** The `O(blocks)` structural copy is
-   free at demo sizes. Where it stops being free is measured, not guessed.
-3. **Multi-candidate IME and real devices.** Basic composition is now tested —
-   including through Chromium's real IME — after it turned out to be badly
-   broken on phones. What remains untested is candidate selection for Chinese,
-   Japanese and Korean, and behaviour on actual hardware, where autocorrect and
-   swipe input take paths no emulator reproduces.
-4. **Upload error paths.** `manager.ts` is at **60% branch coverage** — the
-   happy path and the interrupt/resume path are well covered, the more exotic
-   error combinations are not.
+   free at demo sizes. Where it stops being free is measured, not guessed;
+   `pnpm bench --full` runs the 100K-char scenarios today.
+3. **Multi-candidate IME.** Basic composition is tested, including through
+   Chromium's real IME. Candidate selection for Chinese, Japanese and Korean is
+   not, and neither is swipe input.
+4. **Upload error paths.** `media/manager.ts` is at **60% branch coverage** —
+   the happy path and interrupt/resume are well covered, the exotic error
+   combinations are not. `dom/editor.ts` is at **76%**, the lowest in the repo.
 5. **A real backend.** The server is a mock in the page. It genuinely applies
    operations and genuinely deduplicates by `opId` — otherwise the idempotency
    test would prove nothing — but nothing leaves the device.

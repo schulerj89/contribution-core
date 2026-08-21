@@ -18,9 +18,9 @@ an editor.
 > Underneath: a pure TypeScript core (document model, nine invertible
 > operations, coalescing undo, policy validation, intent derivation), a DOM
 > layer that patches only the blocks that changed, an IndexedDB operation log,
-> a sync engine, and a resumable chunked upload pipeline. Covered by **471 unit
-> and property tests, 22 cross-platform conformance fixtures, and 35
-> real-browser end-to-end tests.**
+> a sync engine, a resumable chunked upload pipeline, and React bindings.
+> Covered by **531 unit and property tests, 22 cross-platform conformance
+> fixtures, and 42 real-browser end-to-end tests.**
 >
 > Latency is measured with both methods live and JSON export. First results in
 > [PERFORMANCE.md](docs/PERFORMANCE.md): `apply()` and the DOM patch are at or
@@ -50,7 +50,8 @@ browser, not asserted:
 | syncs to a real backend | ❌ no server exists; transport is mocked |
 | attach media | ✅ works (chunked + resumable, against an in-page mock) |
 | pick a community / see its rules | ✅ works (recommendations are a deterministic in-page mock) |
-| publish | ✅ works (blocks on policy + incomplete uploads; the server is an in-page mock) |
+| publish | ✅ works (blocks on policy + incomplete uploads, then clears the draft) |
+| **type on a phone** | ✅ works (took four rounds and changed the architecture) |
 
 Drafts are stored locally in IndexedDB and recovered on load, and edits made
 offline queue up and replay on reconnect — including the case where the
@@ -65,16 +66,17 @@ Writes are batched, so an abrupt close can lose up to the last 500ms or 64
 operations: a bound that is stated, tested, and shown in the UI as an unsaved
 count.
 
-**Composition** — the path every keystroke takes on a phone keyboard with
-predictive text on — is now tested, including through Chromium's real IME via
-CDP. It was badly broken until that test existed: composed text was silently
-dropped, inserted at the wrong offset, or threw `Offset out of bound`. What is
-still untested is **multi-candidate IME** (selecting among Chinese, Japanese or
-Korean candidates) and **real devices**, where autocorrect and swipe input take
-paths no emulator reproduces.
+**Mobile took four rounds and found five real bugs**, three of which affected
+desktop too — a missing reconcile after autocorrect, spaces collapsing on screen,
+an editor sized in `vh` that a soft keyboard covered, and iOS zooming on a
+sub-16px font. The fourth round changed the architecture: **the browser now
+performs plain text input** and the model is reconciled from the DOM, because
+owning the caret desyncs iOS Safari. Structure is still ours.
+See [TRADEOFFS §2](docs/TRADEOFFS.md).
 
-One further gap: **word-delete** (Ctrl+Backspace) is handed back to the browser
-and so falls outside the operation log.
+Still untested: **multi-candidate IME** (selecting among Chinese, Japanese or
+Korean candidates), and **word-delete** (Ctrl+Backspace), which is handed to the
+browser and falls outside the operation log.
 
 ```bash
 pnpm install && pnpm dev     # http://localhost:5173 — type in the composer
@@ -103,6 +105,7 @@ packages/persistence      IndexedDB drafts + operation log
 packages/sync             sync state machine, idempotent queue, mock transport
 packages/media            resumable chunked upload state machine
 packages/community        recommendation contract + policy fetching
+packages/react            React bindings — mount, and subscribe to slices
 packages/perf             instrumentation + benchmark harness
 docs/                     the architecture
 scripts/                  boundary enforcement
