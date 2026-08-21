@@ -121,38 +121,43 @@
               <tbody>
                 <tr>
                   <td><code>steady-typing-1k</code></td>
-                  <td>0.00 / 0.10</td><td>0.00 / 0.20</td><td class="hot">0.20 / 1.70</td><td>0.20 / 2.00</td>
+                  <td>0.00 / 0.10</td><td>0.00 / 0.00</td><td class="hot">0.00 / 0.00</td><td>0.00 / 0.20</td>
                 </tr>
                 <tr>
                   <td><code>steady-typing-10k</code></td>
-                  <td>0.00 / 0.10</td><td>0.00 / 0.20</td><td class="hot">0.20 / 0.70</td><td>0.30 / 0.90</td>
+                  <td>0.00 / 0.10</td><td>0.00 / 0.00</td><td class="hot">0.00 / 0.00</td><td>0.00 / 0.20</td>
                 </tr>
                 <tr>
                   <td><code>steady-typing-50k</code></td>
-                  <td>0.00 / 0.10</td><td>0.10 / 0.40</td><td class="hot">0.30 / 2.40</td><td>0.40 / 3.00</td>
+                  <td>0.00 / 0.10</td><td>0.00 / 0.00</td><td class="hot">0.00 / 0.00</td><td>0.00 / 0.20</td>
                 </tr>
                 <tr>
                   <td><code>large-paste-10k</code></td>
-                  <td>0.10 / 0.20</td><td>0.00 / 0.10</td><td class="hot">2.90 / 5.60</td><td>3.00 / 5.70</td>
+                  <td>0.00 / 0.10</td><td>0.00 / 0.00</td><td class="hot">0.00 / 0.00</td><td>0.00 / 0.10</td>
+                </tr>
+                <tr>
+                  <td><code>formatting-burst-10k</code></td>
+                  <td>0.00 / 0.20</td><td>0.10 / 0.60</td><td class="hot">0.40 / 3.20</td><td>0.50 / 3.60</td>
                 </tr>
                 <tr>
                   <td><code>undo-redo-burst-10k</code></td>
-                  <td>0.10 / 0.60</td><td>0.10 / 0.20</td><td class="hot">0.20 / 0.50</td><td>0.40 / 1.10</td>
-                </tr>
-                <tr>
-                  <td><code>steady-typing-10k</code> @ 4× CPU throttle</td>
-                  <td>0.00 / 0.30</td><td>0.20 / 0.50</td><td class="hot">0.70 / 1.50</td><td>1.00 / 2.20</td>
+                  <td>0.00 / 0.30</td><td>0.00 / 0.20</td><td class="hot">0.00 / 0.60</td><td>0.20 / 0.90</td>
                 </tr>
               </tbody>
             </table>
           </div>
 
           <p class="callout">
-            <strong>The highlighted column is the finding.</strong> The document mutation and the DOM
-            patch — the two things this architecture was built to optimise — are essentially free.
-            <strong>Restoring the caret is 97% of the input task for a large paste</strong> and 75% at
-            50K characters. Nobody was watching that number until the harness was built, because
-            nothing measured it.
+            <strong>The zeroes are the interesting part, and not for a flattering reason.</strong>
+            Plain typing is now performed by the browser and reconciled afterwards, because owning it
+            meant restoring the caret on every keystroke — which desyncs iOS Safari and made the
+            editor unusable there. So <code>patch</code> and <code>selection</code> are zero on those
+            rows: the browser does both. Our cost fell because we stopped doing the work, and
+            browser-reported user-perceived latency is <em>unchanged</em> at 16ms P50.
+            <br /><br />
+            Where the editor still owns the DOM — <code>formatting-burst</code> — restoring the caret
+            is still the single largest cost of the operation. That was invisible until the benchmark
+            harness existed.
           </p>
 
           <p>
@@ -225,7 +230,7 @@
           </p>
 
           <div class="stats">
-            <div><strong>529</strong><span>unit &amp; property tests</span></div>
+            <div><strong>531</strong><span>unit &amp; property tests</span></div>
             <div><strong>38</strong><span>real-browser e2e tests</span></div>
             <div><strong>22</strong><span>cross-platform conformance fixtures</span></div>
             <div><strong>0</strong><span>React re-renders per keystroke</span></div>
