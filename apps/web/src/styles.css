@@ -199,6 +199,13 @@ code {
 }
 
 .composer {
+  /* A text editor must preserve what was typed. The default `normal` collapses
+     runs of spaces and drops a trailing one entirely, so the model held a space
+     the screen refused to draw — typing " " at the end of a line looked like
+     nothing had happened. Reported from a phone; it was never mobile-specific.
+     `break-word` because pre-wrap alone lets a long unbroken string overflow. */
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
   /* Deliberately modest by default. A tall viewport-relative editor is fine on
      a desktop and wrong on a phone: `vh` does not shrink when the soft keyboard
      opens, so 58vh of editor plus a keyboard leaves nothing on screen — and no

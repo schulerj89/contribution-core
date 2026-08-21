@@ -12,6 +12,8 @@
         padding: 12px 14px;
         min-height: 76px;
         background: #0b0d12;
+        white-space: pre-wrap;
+        overflow-wrap: break-word;
         /* >=16px or iOS zooms the page on focus. */
         font-size: 16px;
         line-height: 1.5;
@@ -143,7 +145,7 @@
       /** Inserts at the caret by editing the text node in place — what the real patcher does. */
       function insertAtCaret(node, text, restoreSelection) {
         const selection = getSelection();
-        if (!selection || selection.rangeCount === 0) return;
+        if (!selection || selection.rangeCount === 0) return false;
         const range = selection.getRangeAt(0);
 
         let target = range.startContainer;
@@ -155,29 +157,43 @@
         }
 
         target.insertData(offset, text);
-        if (!restoreSelection) return;
+        if (!restoreSelection) return true;
 
         const next = document.createRange();
         next.setStart(target, offset + text.length);
         next.collapse(true);
         selection.removeAllRanges();
         selection.addRange(next);
+        return true;
       }
 
       function deleteAtCaret(node, restoreSelection) {
         const selection = getSelection();
-        if (!selection || selection.rangeCount === 0) return;
+        if (!selection || selection.rangeCount === 0) return false;
         const range = selection.getRangeAt(0);
-        const target = range.startContainer;
-        if (target.nodeType !== Node.TEXT_NODE || range.startOffset === 0) return;
-        const offset = range.startOffset;
+        let target = range.startContainer;
+        let offset = range.startOffset;
+
+        // The caret is often reported against the ELEMENT rather than a text
+        // node — after a selection restore, or when the box has just been
+        // focused. Bailing there is what made Backspace do nothing at all:
+        // default was already prevented, so the keystroke vanished.
+        if (target.nodeType !== Node.TEXT_NODE) {
+          const last = node.lastChild;
+          if (!last || last.nodeType !== Node.TEXT_NODE) return false;
+          target = last;
+          offset = target.textContent.length;
+        }
+        if (offset === 0) return false;
+
         target.deleteData(offset - 1, 1);
-        if (!restoreSelection) return;
+        if (!restoreSelection) return true;
         const next = document.createRange();
         next.setStart(target, offset - 1);
         next.collapse(true);
         selection.removeAllRanges();
         selection.addRange(next);
+        return true;
       }
 
       function watch(id, label, options) {
@@ -188,12 +204,13 @@
             record(label, event);
 
             if (options.own && event.type === 'beforeinput' && !event.isComposing) {
+              // preventDefault only AFTER succeeding. Preventing first and then
+              // failing is how a keystroke disappears -- which is exactly what
+              // Backspace did in the previous version of this page.
               if (event.inputType === 'insertText' && typeof event.data === 'string') {
-                event.preventDefault();
-                insertAtCaret(node, event.data, options.restoreSelection);
+                if (insertAtCaret(node, event.data, options.restoreSelection)) event.preventDefault();
               } else if (event.inputType === 'deleteContentBackward') {
-                event.preventDefault();
-                deleteAtCaret(node, options.restoreSelection);
+                if (deleteAtCaret(node, options.restoreSelection)) event.preventDefault();
               }
               // Anything else — autocorrect's `insertReplacementText`, for one —
               // is deliberately left to the browser.

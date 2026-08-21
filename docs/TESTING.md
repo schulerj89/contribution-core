@@ -70,7 +70,7 @@ the first test red.
 
 ## 6. Browser — Playwright
 
-**Built** — `apps/web/e2e/`, **37 tests**, real Chromium. jsdom is
+**Built** — `apps/web/e2e/`, **38 tests**, real Chromium. jsdom is
 not a browser: it synthesizes `beforeinput` rather than deriving it from real
 key events, and its Selection implementation is an approximation. Everything
 here is a claim only a genuine input pipeline can check.
@@ -189,7 +189,7 @@ A flaky test is worse than a missing one: it trains everyone to re-run the suite
 No coverage-percentage target and no CI threshold, for the reasons in §9. It is
 used to answer "where have we not looked," never "how correct are we."
 
-Current — **529 unit tests, 37 browser tests**:
+Current — **529 unit tests, 38 browser tests**:
 
 | | Stmts | Branch |
 | --- | --- | --- |
@@ -223,7 +223,7 @@ pnpm test:coverage     the above, with a coverage report
 pnpm run typecheck     project references build
 pnpm run check:boundaries   dependency-direction enforcement
 pnpm run lint
-pnpm e2e               Playwright, real Chromium (37 tests)
+pnpm e2e               Playwright, real Chromium (38 tests)
 pnpm e2e:demo          just the 90-second demo, start to finish
 pnpm bench             deterministic scenarios → bench/results/ (needs `pnpm dev`)
 pnpm bench --compare   diff vs bench/baselines/; exit 1 regression, 2 inconclusive

@@ -10,7 +10,7 @@ order. "The demo works" is a test result, not a rehearsal that went well once:
 
 ```bash
 pnpm e2e:demo     # just the demo
-pnpm e2e          # all 37 browser tests
+pnpm e2e          # all 38 browser tests
 ```
 
 If a claim here stops being true, that test goes red. That is the point of it.
@@ -176,7 +176,7 @@ node scripts/serve-pages.mjs &
 cd apps/web && E2E_BASE_URL="http://localhost:4173/contribution-core/app/" npx playwright test
 ```
 
-All 37 tests pass against the production bundle at the subpath, including the
+All 38 tests pass against the production bundle at the subpath, including the
 Worker-hashed resumable upload and the full 90-second demo.
 
 **Deployment is a manual branch push, not a workflow.** This repository's token

@@ -682,3 +682,32 @@ test.describe('resumable media', () => {
     await expect(page.locator('[data-violation="UPLOAD_INCOMPLETE"]')).toHaveCount(0);
   });
 });
+
+test('spaces are rendered, not collapsed', async ({ page }) => {
+  // `white-space: normal` — the browser default — collapses runs of spaces and
+  // drops a trailing one. The model kept them; the screen did not draw them, so
+  // typing a space at the end of a line looked like nothing happened.
+  //
+  // Isolated by comparing the SAME characters with one space against three. Any
+  // comparison that also adds a visible character passes either way, because
+  // the extra character widens the line whether the spaces collapsed or not.
+  const widthOf = (selector: string) =>
+    page.locator(selector).evaluate((el) => {
+      // The text extent, not the element: a block-level <p> is the container's
+      // width regardless of what it holds.
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getBoundingClientRect().width;
+    });
+
+  await page.click('.composer > *:last-child');
+  await page.keyboard.type('x y');
+  const oneSpace = await widthOf('.composer > *:last-child');
+
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('x   y');
+  const threeSpaces = await widthOf('.composer > *:last-child');
+
+  expect(threeSpaces, 'runs of spaces collapse on screen').toBeGreaterThan(oneSpace);
+  await expect(page.locator('.composer > *:last-child')).toHaveText('x   y');
+});
