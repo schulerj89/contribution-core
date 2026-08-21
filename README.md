@@ -29,7 +29,7 @@ in a real browser:
 | **survives a refresh** | ✅ **works** |
 | offline edit → reconnect → replay | ✅ works (against a mock server in-page) |
 | syncs to a real backend | ❌ no server exists; transport is mocked |
-| attach media | ❌ Milestone 11 |
+| attach media | ✅ works (chunked + resumable, against an in-page mock) |
 | pick a community / see its rules | ✅ works (recommendations are a deterministic in-page mock) |
 | publish | ❌ Milestone 13 |
 

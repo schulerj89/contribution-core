@@ -6,7 +6,7 @@
  * entry, an oplog append, and a sync payload — and undo would step backwards
  * through upload progress. See docs/MEDIA-PIPELINE.md.
  *
- * Milestone 1 ships contracts. Implementation lands in Milestone 11.
+ * Milestone 11 implements this: machine.ts, hasher.ts, backend.ts, manager.ts.
  */
 
 import type { DraftId, MediaId, UploadId } from '@contribution/core';
@@ -36,6 +36,12 @@ export type UploadState =
 
 export type UploadEvent =
   | { readonly type: 'select'; readonly file: File }
+  /**
+   * Starts hashing. Added in Milestone 11: the Milestone 1 union had no event
+   * that could move `selected` → `chunking`, which made `chunking` an
+   * unreachable state. See machine.ts.
+   */
+  | { readonly type: 'beginUpload' }
   | { readonly type: 'chunked'; readonly manifest: ChunkManifest }
   | { readonly type: 'chunkAcked'; readonly index: number }
   | { readonly type: 'networkLost' }
@@ -124,6 +130,11 @@ export interface MediaStore {
 // ---------------------------------------------------------------------------
 // Failure Lab
 // ---------------------------------------------------------------------------
+
+export * from './machine.js';
+export * from './hasher.js';
+export * from './backend.js';
+export * from './manager.js';
 
 export interface UploadFailureProfile {
   readonly failAtPercent: number;

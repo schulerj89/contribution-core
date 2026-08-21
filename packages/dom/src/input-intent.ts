@@ -42,7 +42,16 @@ export type InputIntent =
   | { readonly kind: 'deleteBackward' }
   | { readonly kind: 'deleteForward' }
   | { readonly kind: 'deleteSelection' }
-  | { readonly kind: 'toggleMark'; readonly markType: MarkType; readonly href?: string };
+  | { readonly kind: 'toggleMark'; readonly markType: MarkType; readonly href?: string }
+  /**
+   * Attaching media, and anything else a format inserts whole.
+   *
+   * Routed through the same `perform` path as typing rather than an
+   * apply-operations escape hatch, so attaching a photo produces an undo entry
+   * and an oplog append exactly like every other edit. `InsertBlock` carries
+   * the block, which is what makes it invertible — see TRADEOFFS §12.
+   */
+  | { readonly kind: 'insertBlock'; readonly block: Block };
 
 /** Supplies ids for operations that create blocks. Kept outside core so
  *  `apply` stays deterministic (see @contribution/core ids.ts). */
@@ -99,6 +108,20 @@ export function toOperations(
 
     case 'toggleMark':
       return toggleMarkOps(doc, selection, intent.markType, intent.href);
+
+    case 'insertBlock': {
+      const ops = collapsed ? [] : deleteRangeOps(doc, selection);
+      const at = collapsed ? selection.anchor : rangeStart(doc, selection);
+      const index = doc.blocks.findIndex((block) => block.id === at.blockId);
+      // Inserted AFTER the block holding the caret. Appended to the end when
+      // the caret cannot be resolved, which is better than refusing to attach.
+      ops.push({
+        type: 'InsertBlock',
+        block: intent.block,
+        atIndex: index < 0 ? doc.blocks.length : index + 1,
+      });
+      return ops;
+    }
 
     default:
       return null;

@@ -496,9 +496,9 @@ documents, burst input, CPU contention, and the network state matrix
 | 8 | Perf HUD + benchmark harness | `pnpm bench` produces comparable JSON | |
 | 9 | Large-document stress | 100K-char scenario runs; results recorded honestly, pass or fail | |
 | 10 | Community policies + recommendations | Debounced, abortable; `poll` format added — cost 5 files, not 2 (§17) | ✅ |
-| 11 | **Resumable media** | **60% → fail → editable → reconnect → resume** | ← next |
+| 11 | Resumable media | 60% → fail → editable → reconnect → resume | ✅ |
 | 12 | Failure Lab | All failure scenarios toggleable and repeatable | |
-| 13 | Docs + demo polish | 90-second demo runs end to end | |
+| 13 | **Docs + demo polish** | **90-second demo runs end to end** | ← next |
 
 ### Why persistence moved from 8 to 5
 

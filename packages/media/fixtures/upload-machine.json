@@ -1,0 +1,52 @@
+{
+  "name": "upload-machine",
+  "description": "The upload state machine is part of the cross-platform contract: an iOS client that showed 'failed' where Web shows 'interrupted' would offer the user a different recovery path for the same condition. Pins the happy path, the interrupt/resume path, totality for illegal pairs, and the two precedence rules — cancel and fatal outrank the current state, except on a completed upload whose bytes are already durable.",
+  "transitions": [
+    { "from": "idle", "event": "select", "to": "selected", "why": "attaching shows a preview; hashing has not started" },
+    { "from": "selected", "event": "beginUpload", "to": "chunking", "why": "the Milestone 1 union had no event that could reach chunking" },
+    { "from": "chunking", "event": "chunked", "to": "uploading" },
+    { "from": "uploading", "event": "chunkAcked", "to": "uploading", "why": "the machine does not count chunks; the manifest does" },
+    { "from": "uploading", "event": "allChunksAcked", "to": "finalizing" },
+    { "from": "finalizing", "event": "finalized", "to": "complete" },
+
+    { "from": "uploading", "event": "networkLost", "to": "interrupted" },
+    { "from": "interrupted", "event": "reconnect", "to": "resuming" },
+    { "from": "resuming", "event": "serverManifest", "to": "uploading" },
+    { "from": "resuming", "event": "networkLost", "to": "interrupted", "why": "a resume can itself be interrupted" },
+    { "from": "finalizing", "event": "networkLost", "to": "interrupted", "why": "finalize is a network call; it resumes rather than discarding every landed chunk" },
+
+    { "from": "chunking", "event": "networkLost", "to": "chunking", "why": "hashing is local; the absent network is discovered in uploading" },
+    { "from": "interrupted", "event": "chunkAcked", "to": "interrupted", "why": "a late ack for an in-flight chunk must not wedge the upload" },
+    { "from": "uploading", "event": "finalized", "to": "uploading", "why": "illegal pairs return the state unchanged rather than throwing" },
+    { "from": "idle", "event": "chunkAcked", "to": "idle" },
+    { "from": "resuming", "event": "chunkAcked", "to": "resuming" },
+    { "from": "failed", "event": "chunkAcked", "to": "failed" },
+    { "from": "failed", "event": "beginUpload", "to": "chunking", "why": "retry rehashes; the manifest may be stale" },
+
+    { "from": "uploading", "event": "fatal", "to": "failed" },
+    { "from": "chunking", "event": "fatal", "to": "failed" },
+    { "from": "interrupted", "event": "fatal", "to": "failed" },
+    { "from": "finalizing", "event": "fatal", "to": "failed" },
+
+    { "from": "uploading", "event": "cancel", "to": "idle" },
+    { "from": "interrupted", "event": "cancel", "to": "idle" },
+    { "from": "failed", "event": "cancel", "to": "idle" },
+    { "from": "finalizing", "event": "cancel", "to": "idle" },
+
+    { "from": "complete", "event": "networkLost", "to": "complete", "why": "the bytes are durable; demoting would block publish on finished work" },
+    { "from": "complete", "event": "fatal", "to": "complete" },
+    { "from": "complete", "event": "chunkAcked", "to": "complete", "why": "duplicate acks are expected under at-least-once delivery" },
+    { "from": "complete", "event": "cancel", "to": "complete" }
+  ],
+  "blocksPublish": {
+    "idle": false,
+    "selected": true,
+    "chunking": true,
+    "uploading": true,
+    "interrupted": true,
+    "resuming": true,
+    "finalizing": true,
+    "complete": false,
+    "failed": true
+  }
+}

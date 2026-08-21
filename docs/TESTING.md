@@ -96,9 +96,12 @@ here is a claim only a genuine input pipeline can check.
   replay and ack.
 - **Lost-ack idempotency** — ✅ built, at the unit level against a server that
   genuinely deduplicates, and end-to-end through an intermittent profile.
-- **Media interruption** (M11) — fail at 60%, assert the editor is still
-  interactive (type during the failure and verify the character lands),
-  reconnect, assert resume near 60% rather than from 0.
+- **Media interruption** — ✅ built. Fail at 60%, type during the failure and
+  verify the character lands, resume, and assert the chunks re-sent equal the
+  number the server actually lacked. The progress bar is sampled throughout:
+  any dip below the interruption point fails, so "resumes near 60%" cannot be
+  satisfied by an animation. Verified by mutation — restarting from zero
+  reports `progress fell back to 0,0,30,30 from 50`.
 - **Policy** — ✅ built. Select a community, assert its requirements appear,
   assert publish is blocked, then satisfy the requirement and assert it clears.
   The scheduling is asserted too, not just the output: typing mid-sentence must

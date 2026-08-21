@@ -546,3 +546,136 @@ test.describe('community recommendations', () => {
     await expect(page.locator('[data-block-id="b0"]')).toContainText('paddle!');
   });
 });
+
+/**
+ * Resumable media — Milestone 11.
+ *
+ * The demo claim is "fails at 60%, editor stays usable, resumes near 60%".
+ * Each clause is asserted separately, because the interesting failure is a
+ * pipeline that resumes correctly while having frozen the editor to do it.
+ */
+test.describe('resumable media', () => {
+  /** Attaches a synthetic file through the real file input. */
+  const attach = async (page: Page, bytes = 80 * 1024) => {
+    await page.setInputFiles('[data-testid="file-input"]', {
+      name: 'photo.png',
+      mimeType: 'image/png',
+      // Deterministic contents so every chunk hashes differently.
+      buffer: Buffer.from(Array.from({ length: bytes }, (_, i) => i % 251)),
+    });
+  };
+
+  const percent = async (page: Page): Promise<number> =>
+    Number(await page.locator('.media__fill').first().getAttribute('data-progress'));
+
+  test('attaching inserts a media block and uploads it', async ({ page }) => {
+    await attach(page);
+
+    await expect(page.locator('.media__item')).toHaveAttribute('data-upload-state', 'complete', {
+      timeout: 10_000,
+    });
+    expect(await percent(page)).toBe(100);
+    // The document genuinely holds a media block, not just a panel entry.
+    await expect(page.locator('.composer figure')).toHaveCount(1);
+  });
+
+  test('attaching is undoable, and progress ticks are not', async ({ page }) => {
+    // Attaching is a document edit and should undo. Progress is NOT document
+    // state, so an entire upload must add exactly one undo entry — if ticks
+    // were operations, undo would step backwards through upload progress.
+    await page.click('[data-block-id="b0"]');
+    await attach(page);
+    await expect(page.locator('.media__item')).toHaveAttribute('data-upload-state', 'complete', {
+      timeout: 10_000,
+    });
+    await expect(page.locator('.composer figure')).toHaveCount(1);
+
+    await page.keyboard.press('Control+z');
+    await expect(page.locator('.composer figure')).toHaveCount(0);
+
+    // One undo removed the whole attachment: there were no intermediate
+    // progress entries to step through first.
+    await page.keyboard.press('Control+y');
+    await expect(page.locator('.composer figure')).toHaveCount(1);
+  });
+
+  test('fails at ~60%, stays interactive, and resumes near 60%', async ({ page }) => {
+    await page.check('[data-testid="fail-at-60"]');
+    await page.click('[data-block-id="b0"]');
+    await page.keyboard.press('End');
+
+    await attach(page);
+
+    const item = page.locator('.media__item');
+    await expect(item).toHaveAttribute('data-upload-state', 'interrupted', { timeout: 10_000 });
+
+    const stopped = await percent(page);
+    expect(stopped, 'did not get far enough to be a meaningful interruption').toBeGreaterThan(30);
+    expect(stopped, 'ran past the injected failure point').toBeLessThan(90);
+
+    // THE claim: the editor is still fully usable while the upload is broken.
+    await page.click('[data-block-id="b0"]');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' still typing');
+    await expect(page.locator('[data-block-id="b0"]')).toContainText('still typing');
+
+    // Resume picks up from the server's position, not from zero.
+    await page.click('.media__resume');
+    await expect(item).toHaveAttribute('data-upload-state', 'complete', { timeout: 10_000 });
+    expect(await percent(page)).toBe(100);
+  });
+
+  test('resume does not restart from zero', async ({ page }) => {
+    // Asserted by watching the bar: after clicking resume, progress must never
+    // be observed below where it stopped. A restart would dip to ~0%.
+    await page.check('[data-testid="fail-at-60"]');
+    await attach(page);
+
+    const item = page.locator('.media__item');
+    await expect(item).toHaveAttribute('data-upload-state', 'interrupted', { timeout: 10_000 });
+    const stopped = await percent(page);
+
+    const samples: number[] = [];
+    const sampler = setInterval(() => {
+      void percent(page).then((value) => samples.push(value)).catch(() => {});
+    }, 10);
+
+    await page.click('.media__resume');
+    await expect(item).toHaveAttribute('data-upload-state', 'complete', { timeout: 10_000 });
+    clearInterval(sampler);
+
+    // Guard against the vacuous version of this test: if nothing was sampled,
+    // "never dipped" is true because nothing was ever observed.
+    const observed = samples.filter((value) => Number.isFinite(value));
+    expect(observed.length, 'sampled nothing — the assertion below is vacuous').toBeGreaterThan(0);
+
+    const dipped = observed.filter((value) => value < stopped - 5);
+    expect(dipped, `progress fell back to ${dipped.join()} from ${stopped}`).toEqual([]);
+  });
+
+  test('an incomplete upload blocks publish, and completing it unblocks', async ({ page }) => {
+    await page.check('[data-testid="fail-at-60"]');
+    await page.click('[data-block-id="b0"]');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' kayak river rapids paddle boat');
+
+    const kayaking = page.locator('.community__item').first();
+    await expect(kayaking).toBeVisible({ timeout: 5000 });
+    await kayaking.click();
+
+    await attach(page);
+    await expect(page.locator('.media__item')).toHaveAttribute('data-upload-state', 'interrupted', {
+      timeout: 10_000,
+    });
+
+    // Publishing is the one place where waiting on the network is correct: the
+    // contribution is not real until it is durable.
+    await expect(page.locator('[data-violation="UPLOAD_INCOMPLETE"]')).toBeVisible();
+
+    await page.click('.media__resume');
+    await expect(page.locator('.media__item')).toHaveAttribute('data-upload-state', 'complete', {
+      timeout: 10_000,
+    });
+    await expect(page.locator('[data-violation="UPLOAD_INCOMPLETE"]')).toHaveCount(0);
+  });
+});

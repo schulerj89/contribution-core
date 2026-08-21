@@ -10,6 +10,13 @@ import { IndexedDbDraftStore } from '@contribution/persistence';
 import { MockSyncServer, MockTransport, PROFILES, SyncEngine } from '@contribution/sync';
 import { MockRecommendationProvider, RecommendationScheduler } from '@contribution/community';
 import {
+  MockMediaBackend,
+  NO_FAILURES,
+  UploadManager,
+  WorkerChunkHasher,
+  blocksPublish,
+} from '@contribution/media';
+import {
   asBlockId,
   asClientId,
   asDocumentId,
@@ -19,7 +26,7 @@ import {
   createParagraph,
   documentText,
 } from '@contribution/core';
-import type { BlockId, ContributionDocument, Mark } from '@contribution/core';
+import type { BlockId, ContributionDocument, Mark, MediaId } from '@contribution/core';
 import { MetricsPanel } from './Metrics.js';
 import { validatePolicy } from '@contribution/core';
 import type { PolicyViolation, RequiredFieldKind } from '@contribution/core';
@@ -39,6 +46,7 @@ function sameViolations(a: readonly PolicyViolation[], b: readonly PolicyViolati
 import { useEditorSlice, useRenderCount } from './useEditor.js';
 import { SyncPanel } from './SyncPanel.js';
 import { CommunityPanel } from './CommunityPanel.js';
+import { MediaPanel } from './MediaPanel.js';
 
 /**
  * The React ↔ editor seam.
@@ -96,6 +104,9 @@ interface Wiring {
   readonly simulateRemoteEdit: () => void;
   readonly resolveConflict: () => void;
   readonly recommendations: RecommendationScheduler;
+  readonly uploads: UploadManager;
+  readonly mediaBackend: MockMediaBackend;
+  readonly newBlockId: () => BlockId;
 }
 
 interface RecoveryState {
@@ -131,6 +142,8 @@ export function Composer() {
   const [title, setTitle] = useState('');
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({});
   const [violations, setViolations] = useState<readonly PolicyViolation[]>([]);
+  const [incompleteMedia, setIncompleteMedia] = useState<readonly MediaId[]>([]);
+  const [failAt60, setFailAt60] = useState(false);
 
   // Policy validation.
   //
@@ -139,6 +152,24 @@ export function Composer() {
   // produces an identical list, so it causes no React work — the render-count
   // assertion in the e2e suite would catch it if it did.
   const selectedPolicy = wiring?.recommendations.getState().selected?.policy ?? null;
+  useEffect(() => {
+    const uploads = wiring?.uploads;
+    if (!uploads) return;
+    const publish = () => {
+      const blocking = [...uploads.sessions.values()]
+        .filter((session) => blocksPublish(session.state))
+        // The document references the upload id: see the note on attach().
+        .map((session) => session.uploadId as unknown as MediaId);
+      setIncompleteMedia((previous) =>
+        previous.length === blocking.length && previous.every((id, i) => id === blocking[i])
+          ? previous
+          : blocking,
+      );
+    };
+    publish();
+    return uploads.subscribe(publish);
+  }, [wiring]);
+
   useEffect(() => {
     titleRef.current = title;
     const run = () => {
@@ -152,7 +183,7 @@ export function Composer() {
       const next = validatePolicy(doc, selected.policy, {
         title: title.trim() === '' ? null : title,
         fieldValues: fieldValues as Readonly<Partial<Record<RequiredFieldKind, string>>>,
-        incompleteMediaIds: [],
+        incompleteMediaIds: incompleteMedia,
         mediaSizes: {},
       });
       setViolations((previous) => (sameViolations(previous, next) ? previous : next));
@@ -161,7 +192,7 @@ export function Composer() {
     run();
     // Selection lives in the scheduler, not React, so subscribe for it.
     return wiring?.recommendations.subscribe(run);
-  }, [wiring, title, fieldValues, selectedPolicy]);
+  }, [wiring, title, fieldValues, selectedPolicy, incompleteMedia]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -257,6 +288,33 @@ export function Composer() {
       onError: (error) => console.error('[community]', error),
     });
 
+    // Media. The backend fails at 60% by default in the Failure Lab sense --
+    // NO_FAILURES here, switched on deliberately by the lab control below.
+    const mediaBackend = new MockMediaBackend({
+      profile: NO_FAILURES,
+      delay: (ms) => new Promise((resolve) => window.setTimeout(resolve, ms)),
+    });
+    const uploads = new UploadManager({
+      backend: mediaBackend,
+      // Hashing runs in a Worker, not on the main thread. On a real file that
+      // is hundreds of milliseconds of straight-line CPU, and doing it here
+      // would freeze input — the exact failure this architecture exists to
+      // prevent (docs/MEDIA-PIPELINE.md).
+      hasher: new WorkerChunkHasher(
+        () =>
+          new Worker(new URL('./hash-worker.ts', import.meta.url), {
+            type: 'module',
+          }),
+        8 * 1024,
+      ),
+      // 8KB, not 256KB: the demo uses small files, and a realistic chunk size
+      // would make every upload a single chunk, which cannot demonstrate
+      // resume at all.
+      chunkSize: 8 * 1024,
+      draftId: DRAFT_ID,
+      onError: (error) => console.error('[media]', error),
+    });
+
     let sequence = 0;
     const editor = new ContributionEditor({
       host,
@@ -338,6 +396,9 @@ export function Composer() {
       }),
       /** Failure Lab: force exactly one version conflict. */
       recommendations,
+      uploads,
+      mediaBackend,
+      newBlockId: (): BlockId => asBlockId(`b${(sequence += 1)}-${Date.now()}`),
       simulateRemoteEdit: () => {
         transport.setCheckVersion(true);
         server.forceVersion(server.version + 1);
@@ -415,6 +476,7 @@ export function Composer() {
       document.removeEventListener('visibilitychange', onHide);
       cancelAnimationFrame(frameHandle);
       recommendations.dispose();
+      uploads.dispose();
       editor.dispose();
       collector.dispose();
       sync.stop();
@@ -441,6 +503,49 @@ export function Composer() {
         compare={wiring?.compare ?? null}
         simulateRemoteEdit={wiring?.simulateRemoteEdit ?? null}
         onResolve={wiring?.resolveConflict ?? null}
+      />
+      <MediaPanel
+        manager={wiring?.uploads ?? null}
+        failAt60={failAt60}
+        onToggleFailAt60={(next) => {
+          setFailAt60(next);
+          wiring?.mediaBackend.setProfile(
+            next
+              ? {
+                  failAtPercent: 60,
+                  failureMode: 'network',
+                  chunkLatencyMs: 30,
+                  resumeSucceeds: true,
+                  seed: 1,
+                }
+              : NO_FAILURES,
+          );
+        }}
+        onAttach={(file) => {
+          if (!wiring) return;
+          const uploadId = wiring.uploads.select(file);
+          // The block goes in IMMEDIATELY, before a single byte is uploaded:
+          // the attachment is part of the contribution as soon as the user
+          // attaches it, and publish has to be able to see that it is not
+          // ready yet.
+          //
+          // The document references the UPLOAD id, not the server's media id.
+          // That keeps attaching to exactly one operation (and so one undo
+          // entry) instead of a second op to rewrite the id on completion.
+          // Honest limitation: the reference is only resolvable by a client
+          // that holds this upload session, which a real implementation would
+          // fix by minting the media id server-side at createUpload.
+          wiring.editor.perform({
+            kind: 'insertBlock',
+            block: {
+              id: wiring.newBlockId(),
+              type: 'media',
+              mediaId: uploadId as unknown as MediaId,
+              alt: file.name,
+            },
+          });
+          void wiring.uploads.start(uploadId);
+        }}
       />
       <CommunityPanel
         scheduler={wiring?.recommendations ?? null}
