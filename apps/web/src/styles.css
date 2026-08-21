@@ -58,6 +58,7 @@ body {
   .workspace__main { position: static; }
 }
 
+
 .shell__header h1 {
   margin: 0;
   font-size: 28px;
@@ -198,9 +199,12 @@ code {
 }
 
 .composer {
-  /* Viewport-relative so the editor keeps its presence on a tall screen
-     without becoming an absurd single text field on a short one. */
-  min-height: min(58vh, 560px);
+  /* Deliberately modest by default. A tall viewport-relative editor is fine on
+     a desktop and wrong on a phone: `vh` does not shrink when the soft keyboard
+     opens, so 58vh of editor plus a keyboard leaves nothing on screen — and no
+     amount of device emulation shows that, because emulation has no keyboard.
+     The tall version is opted into at a width where there is room for it. */
+  min-height: 200px;
   padding: 14px 16px;
   background: #0b0d12;
   border: 1px solid var(--border);
@@ -728,4 +732,20 @@ code {
 
 .publish__tick {
   font-size: 16px;
+}
+
+/* --- responsive overrides ------------------------------------------------
+   Must stay at the end of this file: every rule below shares specificity with
+   the base rule it overrides, so source order is what decides. --- */
+/* Only give the editor real height where there is a real screen behind it. */
+@media (min-width: 1100px) {
+  .composer { min-height: min(52vh, 520px); }
+}
+
+@media (max-width: 640px) {
+  .shell { padding: 24px 12px 40px; }
+  .panel { padding: 14px 12px; margin-top: 16px; }
+  /* Roughly four lines. Enough to see what you are writing, small enough that
+     the draft, the keyboard and the panel below it coexist. */
+  .composer { min-height: 132px; }
 }
