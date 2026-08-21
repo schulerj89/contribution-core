@@ -146,6 +146,7 @@ export function Composer() {
   const [violations, setViolations] = useState<readonly PolicyViolation[]>([]);
   const [incompleteMedia, setIncompleteMedia] = useState<readonly MediaId[]>([]);
   const [failAt60, setFailAt60] = useState(false);
+  const [publishedTo, setPublishedTo] = useState<string | null>(null);
 
   // Policy validation.
   //
@@ -341,6 +342,13 @@ export function Composer() {
           // Post-paint. O(document) intent derivation happens later still,
           // once the user pauses for 400ms.
           documentRef.current = doc;
+          // Dismiss the confirmation once there is something to publish again.
+          // Keyed on the document having CONTENT, not merely changing: the
+          // clear itself is a document change, and reacting to that would wipe
+          // the confirmation in the same frame it appeared.
+          if (doc.blocks.some((block) => 'spans' in block && block.spans.length > 0)) {
+            setPublishedTo(null);
+          }
           recommendations.documentChanged(doc, titleRef.current);
           revalidateRef.current();
           for (const op of ops) {
@@ -571,6 +579,7 @@ export function Composer() {
         onFieldChange={(kind, value) => setFieldValues((prev) => ({ ...prev, [kind]: value }))}
       />
       <Publish
+        publishedTo={publishedTo}
         selected={wiring?.recommendations.getState().selected ?? null}
         violations={violations}
         pendingOps={wiring?.sync.pending().length ?? 0}
@@ -581,6 +590,41 @@ export function Composer() {
           // durable. Everywhere else in this prototype it would be a bug.
           wiring.store.flush('explicit');
           await waitFor(() => wiring.sync.pending().length === 0, 5000);
+
+          const community = wiring.recommendations.getState().selected?.community.name ?? null;
+
+          // Clear through the OPERATION LOG, not `replaceDocument`. A silent
+          // swap never reaches persistence or sync, so the published draft
+          // would come back on the next refresh. Insert the new empty
+          // paragraph before removing the old blocks, so the document is never
+          // momentarily empty.
+          const doc = wiring.editor.getDocument();
+          const fresh = asBlockId(`b0-${Date.now()}`);
+          wiring.editor.applyOperations([
+            { type: 'InsertBlock', block: createParagraph(fresh, ''), atIndex: 0 },
+            ...doc.blocks.map((block) => ({ type: 'RemoveBlock' as const, blockId: block.id })),
+          ]);
+
+          // Everything that belongs to the published draft rather than to the
+          // session: title, required fields, attachments, chosen community.
+          setTitle('');
+          titleRef.current = '';
+          setFieldValues({});
+          for (const upload of [...wiring.uploads.sessions.keys()]) wiring.uploads.cancel(upload);
+          wiring.recommendations.clearSelection();
+
+          // The clear reaches persistence via `onOperations`, which runs AFTER
+          // paint, so flushing immediately would flush an empty queue and leave
+          // it unsaved — and the published draft would come back on reload.
+          await waitFor(() => wiring.store.unsavedCount > 0, 1000);
+          wiring.store.flush('explicit');
+          await wiring.store.settled();
+
+          // Announced only once the empty draft is DURABLE. "Published" should
+          // mean the contribution left and the draft is really gone, not that
+          // both were started — this button is the one place in the app where
+          // waiting on I/O is the correct behaviour.
+          setPublishedTo(community);
         }}
       />
       <MetricsPanel collector={wiring?.collector ?? null} editor={wiring?.editor ?? null} />

@@ -538,13 +538,23 @@ code {
 
 .policy__field input,
 .policy__field select {
-  background: transparent;
-  color: inherit;
+  /* An explicit colour, not `transparent`. A transparent <select> leaves the
+     popup list to the platform, which draws it with default light-on-light or
+     dark-on-dark and makes the options unreadable on a dark page. */
+  background-color: #12151a;
+  color: var(--text, #dfe3e8);
   border: 1px solid var(--line, #2a2a2a);
   border-radius: 4px;
   padding: 4px 6px;
   font: inherit;
   font-size: 13px;
+}
+
+/* The popup rows are separate elements and do not inherit the select's colours
+   on every platform, so they are set too. */
+.policy__field select option {
+  background-color: #12151a;
+  color: var(--text, #dfe3e8);
 }
 
 .policy__violations {

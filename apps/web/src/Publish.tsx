@@ -19,13 +19,16 @@ export function Publish({
   violations,
   pendingOps,
   onPublish,
+  publishedTo,
 }: {
   selected: CommunityCandidate | null;
   violations: readonly PolicyViolation[];
   pendingOps: number;
   onPublish: () => Promise<void>;
+  /** Set once a draft has been published and cleared; cleared on the next edit. */
+  publishedTo: string | null;
 }) {
-  const [state, setState] = useState<'idle' | 'publishing' | 'published'>('idle');
+  const [state, setState] = useState<'idle' | 'publishing'>('idle');
 
   const blocking = violations.filter((violation) => violation.blocking);
   const reason = !selected
@@ -34,12 +37,12 @@ export function Publish({
       ? `${blocking.length} requirement${blocking.length === 1 ? '' : 's'} left`
       : null;
 
-  if (state === 'published') {
+  if (publishedTo) {
     return (
       <div className="publish publish--done" data-publish-state="published">
         <span className="publish__tick">✓</span>
         <span>
-          Published to <b>{selected?.community.name}</b>
+          Published to <b>{publishedTo}</b> — the composer is empty, start another.
         </span>
       </div>
     );
@@ -55,11 +58,10 @@ export function Publish({
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => {
           setState('publishing');
-          void onPublish()
-            .then(() => setState('published'))
-            // Staying in `idle` rather than inventing a success state: a failed
-            // publish that looks published is the worst outcome here.
-            .catch(() => setState('idle'));
+          // Always back to `idle`: success is signalled by `publishedTo`
+          // arriving from above, once the draft has actually been cleared. A
+          // failed publish that looks published is the worst outcome here.
+          void onPublish().finally(() => setState('idle'));
         }}
       >
         {state === 'publishing' ? 'Publishing…' : 'Publish'}

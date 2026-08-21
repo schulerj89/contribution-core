@@ -134,7 +134,7 @@ peer package imports a peer, or if `core` references a platform global.
 pnpm install
 pnpm run verify     # boundaries + typecheck + lint + tests
 pnpm dev            # http://localhost:5173
-pnpm e2e            # 38 browser tests, real Chromium
+pnpm e2e            # 42 browser tests, real Chromium
 pnpm e2e:demo       # the 90-second demo, start to finish
 pnpm bench          # deterministic latency scenarios
 pnpm pages:build    # landing page + app → dist-pages/

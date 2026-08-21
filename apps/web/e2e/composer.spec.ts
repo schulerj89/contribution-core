@@ -711,3 +711,94 @@ test('spaces are rendered, not collapsed', async ({ page }) => {
   expect(threeSpaces, 'runs of spaces collapse on screen').toBeGreaterThan(oneSpace);
   await expect(page.locator('.composer > *:last-child')).toHaveText('x   y');
 });
+
+test.describe('publish clears the draft', () => {
+  async function readyToPublish(page: Page) {
+    await page.click('[data-block-id="b0"]');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' kayak river rapids paddle boat');
+    const community = page.locator('.community__item').first();
+    await expect(community).toBeVisible({ timeout: 5000 });
+    await community.click();
+    await page.fill('.community__title', 'Rapids were bigger than advertised');
+    await expect(page.locator('[data-testid="publish"]')).toBeEnabled();
+  }
+
+  test('empties the composer and stays on the page', async ({ page }) => {
+    await readyToPublish(page);
+    const url = page.url();
+
+    await page.click('[data-testid="publish"]');
+    await expect(page.locator('[data-publish-state="published"]')).toBeVisible({ timeout: 10_000 });
+
+    // Cleared, not navigated: this is a composer, not a router.
+    expect(page.url(), 'publishing navigated away').toBe(url);
+    await expect(page.locator('.composer')).toHaveText('');
+    await expect(page.locator('.community__title')).toHaveValue('');
+  });
+
+  test('the cleared draft survives a refresh', async ({ page }) => {
+    // The clear goes through the operation log precisely so this holds. A
+    // silent document swap never reaches persistence, and the published post
+    // would reappear on the next load.
+    await readyToPublish(page);
+    await page.click('[data-testid="publish"]');
+    await expect(page.locator('[data-publish-state="published"]')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('.composer__stats')).toContainText('· saved');
+
+    await page.reload();
+    await page.locator('.composer').waitFor();
+    await expect(page.locator('.composer'), 'the published draft came back').toHaveText('');
+  });
+
+  test('typing again dismisses the confirmation', async ({ page }) => {
+    await readyToPublish(page);
+    await page.click('[data-testid="publish"]');
+    await expect(page.locator('[data-publish-state="published"]')).toBeVisible({ timeout: 10_000 });
+
+    await page.click('.composer > *:first-child');
+    await page.keyboard.type('next post');
+    await expect(page.locator('[data-publish-state="published"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="publish"]')).toBeVisible();
+  });
+
+  test('the flair dropdown is readable, not platform default', async ({ page }) => {
+    // A transparent <select> leaves the popup to the platform, which draws it
+    // light-on-light on a dark page.
+    await page.click('[data-block-id="b0"]');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' rust borrow checker lifetime cargo crate trait');
+    const rust = page.locator('.community__item[data-community="rust"]');
+    await expect(rust).toBeVisible({ timeout: 5000 });
+    await rust.click();
+
+    const select = page.locator('.policy__field select');
+    await expect(select).toBeVisible();
+    const colours = await select.evaluate((el) => {
+      const style = getComputedStyle(el);
+      const option = el.querySelector('option');
+      const optionStyle = option ? getComputedStyle(option) : null;
+      return {
+        background: style.backgroundColor,
+        text: style.color,
+        optionBackground: optionStyle?.backgroundColor ?? null,
+        optionText: optionStyle?.color ?? null,
+      };
+    });
+
+    expect(colours.background, 'a transparent select gets platform colours').not.toBe('rgba(0, 0, 0, 0)');
+    expect(colours.optionBackground, 'the popup rows fall back to platform colours').not.toBe('rgba(0, 0, 0, 0)');
+
+    // Asserted as contrast, not as literals. Pinning exact rgb() to the
+    // palette makes the test fail on a theme tweak while telling you nothing
+    // about whether anyone can read the thing.
+    const luminance = (colour: string) => {
+      const [r, g, b] = colour.match(/\d+/g)!.map(Number) as [number, number, number];
+      return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    };
+    expect(luminance(colours.background), 'select background is not dark').toBeLessThan(0.2);
+    expect(luminance(colours.optionBackground), 'option background is not dark').toBeLessThan(0.2);
+    expect(luminance(colours.text!), 'select text is not light').toBeGreaterThan(0.7);
+    expect(luminance(colours.optionText!), 'option text is not light').toBeGreaterThan(0.7);
+  });
+});

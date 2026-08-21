@@ -10,7 +10,7 @@ order. "The demo works" is a test result, not a rehearsal that went well once:
 
 ```bash
 pnpm e2e:demo     # just the demo
-pnpm e2e          # all 38 browser tests
+pnpm e2e          # all 42 browser tests
 ```
 
 If a claim here stops being true, that test goes red. That is the point of it.
@@ -99,9 +99,14 @@ Refresh. The draft is still there.
 
 **1:25 — Publish.**
 
-> "This is the one place in the entire application where blocking on the network
+>  "This is the one place in the entire application where blocking on the network
 > is the right thing to do. A contribution is not real until it is durable.
 > Everywhere else, waiting on I/O is a bug."
+
+The composer empties and stays where it is. The clear runs through the operation
+log rather than swapping the document, so it survives a refresh — a draft
+cleared silently would come back on the next load. "Published" appears only once
+that empty draft is durable, not when the write was merely started.
 
 ---
 
@@ -176,7 +181,7 @@ node scripts/serve-pages.mjs &
 cd apps/web && E2E_BASE_URL="http://localhost:4173/contribution-core/app/" npx playwright test
 ```
 
-All 38 tests pass against the production bundle at the subpath, including the
+All 42 tests pass against the production bundle at the subpath, including the
 Worker-hashed resumable upload and the full 90-second demo.
 
 **Deployment is a manual branch push, not a workflow.** This repository's token

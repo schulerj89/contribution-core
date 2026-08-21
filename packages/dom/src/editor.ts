@@ -255,6 +255,21 @@ export class ContributionEditor {
     this.scheduler.schedule(() => this.notify());
   }
 
+  /**
+   * Runs document-level commands as operations.
+   *
+   * For things that are edits but not *input* — publishing clearing the draft,
+   * say. Deliberately not `replaceDocument`, which swaps the document silently:
+   * that is right for recovery, where the operations are already in the log,
+   * and wrong for anything the user did, which must reach history, persistence
+   * and sync like every other edit. A draft cleared silently comes back on the
+   * next refresh.
+   */
+  applyOperations(ops: readonly Operation[]): void {
+    if (ops.length === 0) return;
+    this.runOperations(ops);
+  }
+
   /** Applies operations as if the user had performed them. Used by the toolbar
    *  and by tests, so both exercise the same path as typing. */
   perform(intent: InputIntent): boolean {
