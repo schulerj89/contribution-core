@@ -276,21 +276,27 @@ No claim is made about it until then.
 
 | Scenario | n | apply P50/P99 | patch P50/P99 | selection P50/P99 | task P50/P99 |
 | --- | --- | --- | --- | --- | --- |
-| `steady-typing-1k` | 200 | 0.00 / 0.10 | 0.00 / 0.20 | **0.20 / 1.70** | 0.20 / 2.00 |
-| `steady-typing-10k` | 200 | 0.00 / 0.10 | 0.00 / 0.20 | **0.20 / 0.70** | 0.30 / 0.90 |
-| `steady-typing-50k` | 200 | 0.00 / 0.10 | 0.10 / 0.40 | **0.30 / 2.40** | 0.40 / 3.00 |
-| `burst-insert-10k` | 200 | 0.00 / 0.10 | 0.00 / 0.20 | **0.20 / 1.30** | 0.20 / 1.70 |
-| `large-paste-10k` | 40 | 0.10 / 0.20 | 0.00 / 0.10 | **2.90 / 5.60** | 3.00 / 5.70 |
-| `formatting-burst-10k` | 60 | 0.00 / 0.20 | 0.10 / 0.50 | **0.30 / 1.60** | 0.50 / 2.50 |
-| `undo-redo-burst-10k` | 200 | 0.10 / 0.60 | 0.10 / 0.20 | **0.20 / 0.50** | 0.40 / 1.10 |
-| `delete-heavy-10k` | 200 | 0.00 / 0.10 | 0.00 / 0.30 | **0.20 / 1.70** | 0.30 / 2.20 |
-| `steady-typing-10k-4x` | 200 | 0.00 / 0.30 | 0.20 / 0.50 | **0.70 / 1.50** | 1.00 / 2.20 |
+| `steady-typing-1k` | 200 | 0.00 / 0.10 | 0.00 / 0.00 | **0.00 / 0.00** | 0.00 / 0.20 |
+| `steady-typing-10k` | 200 | 0.00 / 0.10 | 0.00 / 0.00 | **0.00 / 0.00** | 0.00 / 0.20 |
+| `steady-typing-50k` | 200 | 0.00 / 0.10 | 0.00 / 0.00 | **0.00 / 0.00** | 0.00 / 0.20 |
+| `burst-insert-10k` | 200 | 0.00 / 0.10 | 0.00 / 0.00 | **0.00 / 0.00** | 0.00 / 0.20 |
+| `large-paste-10k` | 40 | 0.00 / 0.10 | 0.00 / 0.00 | **0.00 / 0.00** | 0.00 / 0.10 |
+| `formatting-burst-10k` | 60 | 0.00 / 0.20 | 0.10 / 0.60 | **0.40 / 3.20** | 0.50 / 3.60 |
+| `undo-redo-burst-10k` | 200 | 0.00 / 0.30 | 0.00 / 0.20 | **0.00 / 0.60** | 0.20 / 0.90 |
+| `delete-heavy-10k` | 200 | 0.00 / 0.20 | 0.00 / 0.00 | **0.00 / 0.00** | 0.00 / 0.20 |
+| `steady-typing-10k-4x` | 200 | 0.00 / 0.20 | 0.00 / 0.00 | **0.00 / 0.00** | 0.10 / 0.30 |
 
 All milliseconds. `0.00` means *below timer resolution*, not zero.
 
-Percentage of the input task spent restoring the caret, from the table above:
-**97% for `large-paste`**, 75% at `steady-typing-50k`, and the majority in every
-other scenario.
+> **Superseded by Milestone 14 for text input.** Plain typing is now performed
+> by the browser and reconciled afterwards (TRADEOFFS §2), so `patch` and
+> `selection` are zero on those rows — the browser does both. The caret-restore
+> finding still holds for everything the editor still owns: `formatting-burst`
+> below spends **0.40ms of its 0.50ms task** restoring the selection.
+>
+> Note what did NOT change: Method B, the browser-reported user-perceived
+> latency, is identical at **16ms P50 / 24ms max**. Our measured cost fell
+> because we stopped doing the work, not because the work got faster.
 
 #### 1. The input task is dominated by SELECTION RESTORE, not by apply or patch
 

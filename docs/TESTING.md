@@ -189,7 +189,7 @@ A flaky test is worse than a missing one: it trains everyone to re-run the suite
 No coverage-percentage target and no CI threshold, for the reasons in §9. It is
 used to answer "where have we not looked," never "how correct are we."
 
-Current — **529 unit tests, 38 browser tests**:
+Current — **531 unit tests, 38 browser tests**:
 
 | | Stmts | Branch |
 | --- | --- | --- |

@@ -361,6 +361,23 @@ export class ContributionEditor {
     const selection = this.readSelectionNow() ?? this.defaultSelection();
     if (!selection) return;
 
+    // Let the browser do it, and read the result back.
+    //
+    // Owning plain text insertion means restoring the caret ourselves on every
+    // keystroke, and on iOS Safari that desyncs its editing state: one
+    // `removeAllRanges()/addRange()` inside a prevented `beforeinput` and the
+    // NEXT keystroke produces no `beforeinput` at all. Verified on a real
+    // iPhone. The browser is also simply better at this — it handles the caret,
+    // autocorrect and spacing natively.
+    //
+    // Only for edits that stay inside one block. Anything structural is still
+    // ours, because a browser-authored block merge or split is DOM we cannot
+    // invert. See docs/TRADEOFFS.md §2.
+    if (this.canDelegate(intent, selection)) {
+      this.pendingResync = true;
+      return;
+    }
+
     const ops = toOperations(this.doc, selection, intent, this.ids);
     if (!ops) return;
 
@@ -401,6 +418,64 @@ export class ContributionEditor {
         stats,
       });
     }
+  }
+
+  /**
+   * Applies operations to the model, leaving the DOM exactly as it is.
+   *
+   * For edits the browser performed. The operation log, undo history and every
+   * post-paint consumer see these exactly like any other edit; only the
+   * rendering step is skipped, because rendering already happened.
+   */
+  private commitModelOnly(ops: readonly Operation[]): void {
+    const measure = this.hooks.onInputEnd;
+    const started = this.now();
+    this.hooks.onInputStart?.(started);
+
+    let next = this.doc;
+    let history = this.history;
+
+    for (const op of ops) {
+      const result = apply(next, op);
+      history = recordOperation(history, op, result.inverse, started);
+      next = result.doc;
+    }
+    const applyMs = measure ? this.now() - started : 0;
+
+    this.doc = next;
+    this.history = history;
+    // Read back rather than derive: the browser decided where the caret went.
+    this.selection = this.readSelectionNow() ?? this.selection;
+    this.snapshot = this.buildSnapshot();
+
+    if (measure) {
+      // Instrumented like any other input, so typing does not silently vanish
+      // from the benchmark now that the browser performs it. `patchMs` and
+      // `selectionMs` are genuinely zero: the browser did both, and reporting
+      // our zero next to their absence is the honest shape of this path.
+      measure({
+        startedAt: started,
+        taskMs: this.now() - started,
+        applyMs,
+        patchMs: 0,
+        selectionMs: 0,
+        // Every block was skipped, because we rendered nothing: the browser
+        // had already drawn the character before we were told about it.
+        stats: {
+          blocksSkipped: this.doc.blocks.length,
+          blocksTextUpdated: 0,
+          blocksRebuilt: 0,
+          blocksCreated: 0,
+          blocksRemoved: 0,
+          blocksMoved: 0,
+        },
+      });
+    }
+
+    this.scheduler.schedule(() => {
+      this.hooks.onOperations?.(ops, next);
+      this.notify();
+    });
   }
 
   private commit(
@@ -520,6 +595,36 @@ export class ContributionEditor {
    * work away — which on iOS is every autocorrection, because
    * `insertReplacementText` carries null data and is therefore always declined.
    */
+  /**
+   * Whether the browser can be trusted with this edit.
+   *
+   * Deliberately narrow: a collapsed selection, inside a text block, doing
+   * something that cannot change the block structure. Backspace at offset 0
+   * merges two blocks and is therefore ours; backspace anywhere else is just
+   * text and is the browser's.
+   */
+  private canDelegate(intent: InputIntent, selection: Selection): boolean {
+    const collapsed =
+      selection.anchor.blockId === selection.focus.blockId &&
+      selection.anchor.offset === selection.focus.offset;
+    if (!collapsed) return false;
+
+    const block = this.doc.blocks.find((candidate) => candidate.id === selection.focus.blockId);
+    if (!block || !isTextBlock(block)) return false;
+
+    switch (intent.kind) {
+      case 'insertText':
+        return true;
+      case 'deleteBackward':
+        // At offset 0 this is a MergeBlock, which is structural.
+        return selection.focus.offset > 0;
+      case 'deleteForward':
+        return selection.focus.offset < blockText(block).length;
+      default:
+        return false;
+    }
+  }
+
   private handleInput = (): void => {
     if (!this.pendingResync) return;
     this.pendingResync = false;
@@ -574,9 +679,14 @@ export class ContributionEditor {
       if (inserted) ops.push({ type: 'InsertText', blockId: block.id, offset: prefix, text: inserted });
     }
 
-    // `runOperations` patches the DOM from the model afterwards, which also
-    // normalizes whatever shape the browser happened to leave behind.
-    if (ops.length > 0) this.runOperations(ops);
+    if (ops.length === 0) return;
+
+    // Model only. The DOM already shows the result and the caret is already in
+    // the right place — the browser put both there. Re-patching would rewrite
+    // the nodes the browser is editing, and restoring the selection is the very
+    // thing that breaks iOS. Everything downstream (history, persistence, sync,
+    // subscribers) still runs, because those read the model, not the DOM.
+    this.commitModelOnly(ops);
   }
 
   private handleCompositionStart = (): void => {

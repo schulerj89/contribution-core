@@ -47,6 +47,34 @@ granularity and our own latency measurement.
 rendering) gives total control and destroys accessibility, native selection
 gestures, and mobile text interaction. Worse tradeoff.
 
+**The rule changed in Milestone 14: we no longer own plain text.**
+
+Collapsed, in-block `insertText` and `deleteContent*` are now left to the
+browser, and the model is reconciled from the DOM on `input`. Everything
+structural — block splits and merges, marks, paste, undo — is still ours,
+because a browser-authored split is DOM we cannot invert.
+
+**Why.** Owning plain text means restoring the caret on every keystroke, and on
+iOS Safari a `removeAllRanges()/addRange()` inside a prevented `beforeinput`
+desyncs the browser's editing state: the NEXT keystroke produces no
+`beforeinput` at all. Verified on a real iPhone, from an event log — one
+Backspace worked, the second produced `keydown` and nothing else. The editor was
+unusable on iOS and had been since it was written.
+
+**What it costs.** The invariant in this section is now conditional. We no
+longer author every mutation; for plain text we *derive* the operation by
+diffing the DOM against the model. Determinism and replay survive — the diff is
+narrowed to a prefix/suffix so marks outside the change are untouched, and the
+resulting operation goes through `apply`, history, persistence and sync exactly
+like any other. But the guarantee is weaker than "the DOM only ever changes
+because we changed it", and that is a real reduction.
+
+**What it bought, stated honestly.** Our own measured cost for typing fell to
+essentially zero, because we stopped doing the work — not because anything got
+faster. Method B, the browser-reported user-perceived latency, is **unchanged at
+16ms P50 / 24ms max**. The work moved; it did not disappear. What actually
+improved is correctness on a platform where the previous design did not function.
+
 **What actually broke, on a real iPhone.** Not composition — iOS Safari sends
 plain `insertText` with `isComposing=false` for ordinary typing. It was
 **autocorrect**: Safari fires `insertReplacementText` with **null data**, which

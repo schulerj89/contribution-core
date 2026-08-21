@@ -80,15 +80,60 @@ function caretAt(blockId: string, offset: number): void {
   selection.addRange(range);
 }
 
-function typeCharacter(char: string): boolean {
-  return host.dispatchEvent(
-    new InputEvent('beforeinput', {
-      inputType: 'insertText',
-      data: char,
-      bubbles: true,
-      cancelable: true,
-    }),
+/**
+ * Applies the default action of an input event the way a browser would.
+ *
+ * jsdom dispatches events but never performs their default action, so a test
+ * that only fires `beforeinput` is simulating a browser that does nothing when
+ * you decline to preventDefault. The editor now deliberately declines for
+ * plain text — it lets the browser insert and reads the result back — so a
+ * harness that does not insert is testing a world that does not exist.
+ */
+function browserDefault(inputType: string, data: string | null): void {
+  const selection = document.getSelection();
+  if (!selection || selection.rangeCount === 0) return;
+  const range = selection.getRangeAt(0);
+  const target = range.startContainer;
+  if (target.nodeType !== Node.TEXT_NODE) return;
+  const text = target as Text;
+  const offset = range.startOffset;
+
+  if (inputType === 'insertText' && data !== null) {
+    text.insertData(offset, data);
+    moveCaret(text, offset + data.length);
+  } else if (inputType === 'deleteContentBackward' && offset > 0) {
+    text.deleteData(offset - 1, 1);
+    moveCaret(text, offset - 1);
+  } else if (inputType === 'deleteContentForward' && offset < text.length) {
+    text.deleteData(offset, 1);
+    moveCaret(text, offset);
+  }
+}
+
+function moveCaret(node: Text, offset: number): void {
+  const selection = document.getSelection()!;
+  const range = document.createRange();
+  range.setStart(node, offset);
+  range.collapse(true);
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
+/** Dispatches `beforeinput`, and if it is not prevented, does what the browser
+ *  would do next: apply the change and fire `input`. */
+function dispatchInput(inputType: string, data: string | null): boolean {
+  const notPrevented = host.dispatchEvent(
+    new InputEvent('beforeinput', { inputType, data, bubbles: true, cancelable: true }),
   );
+  if (notPrevented) {
+    browserDefault(inputType, data);
+    host.dispatchEvent(new InputEvent('input', { inputType, data, bubbles: true }));
+  }
+  return notPrevented;
+}
+
+function typeCharacter(char: string): boolean {
+  return dispatchInput('insertText', char);
 }
 
 beforeEach(() => setup());
@@ -102,10 +147,34 @@ describe('typing', () => {
     expect(host.textContent).toBe('hello!');
   });
 
-  it('prevents default so the browser does not also mutate the DOM', () => {
+  it('lets the browser insert plain text, and owns structural input', () => {
+    // The split that makes iOS work. Owning plain text means restoring the
+    // caret on every keystroke, and doing that inside a prevented `beforeinput`
+    // desyncs Safari's editing state. Structure is still ours, because a
+    // browser-authored block split is DOM we cannot invert.
     caretAt('p1', 5);
-    // dispatchEvent returns false when preventDefault was called.
-    expect(typeCharacter('!')).toBe(false);
+    expect(typeCharacter('!'), 'plain text should be left to the browser').toBe(true);
+
+    caretAt('p1', 3);
+    const enter = host.dispatchEvent(
+      new InputEvent('beforeinput', { inputType: 'insertParagraph', bubbles: true, cancelable: true }),
+    );
+    expect(enter, 'a block split must not be left to the browser').toBe(false);
+  });
+
+  it('owns a backspace that would merge two blocks', () => {
+    // Deleting at offset 0 is a MergeBlock, not a text edit.
+    makeEditor([createParagraph(bid('p1'), 'one'), createParagraph(bid('p2'), 'two')]);
+    caretAt('p2', 0);
+    expect(dispatchInput('deleteContentBackward', null), 'a merge was delegated').toBe(false);
+    expect(documentText(editor.getDocument())).toBe('onetwo');
+  });
+
+  it('lets the browser handle a backspace inside a block', () => {
+    caretAt('p1', 5);
+    expect(dispatchInput('deleteContentBackward', null)).toBe(true);
+    expect(documentText(editor.getDocument()), 'the model did not follow the browser').toBe('hell');
+    expect(host.textContent).toBe('hell');
   });
 
   it('leaves the caret after the inserted character', () => {
@@ -256,8 +325,13 @@ describe('hot-path guard', () => {
 
     expect(timing).not.toBeNull();
     const observed = timing as unknown as InputTiming;
-    expect(observed.stats.blocksSkipped).toBe(2);
-    expect(observed.stats.blocksTextUpdated + observed.stats.blocksRebuilt).toBe(1);
+    // Nothing was patched: the browser had already drawn the character before
+    // the editor was told about it. The cost of a keystroke on this path is the
+    // model update alone, which is what makes it worth measuring separately.
+    expect(observed.stats.blocksSkipped).toBe(3);
+    expect(observed.stats.blocksTextUpdated + observed.stats.blocksRebuilt).toBe(0);
+    expect(observed.patchMs).toBe(0);
+    expect(observed.selectionMs).toBe(0);
   });
 });
 
@@ -327,6 +401,11 @@ describe('instrumentation seam', () => {
         cancelable: true,
       }),
     );
+    // Not prevented, so the browser inserts and then reports it — without this
+    // the editor is never told anything happened and reads no clock at all,
+    // which would make this assertion vacuous.
+    (text as Text).insertData(5, '!');
+    bareHost.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: '!', bubbles: true }));
 
     expect(reads).toHaveBeenCalledTimes(1);
     bare.dispose();
